@@ -18,6 +18,8 @@ import secrets
 import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from . import force_utf8_output
 from urllib.parse import urlparse
 
 from .core import audit as audit_core
@@ -283,6 +285,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def serve(paths=None, scan=False, deep_scan=False, tolerance="default",
           port=8770, open_browser=True):
+    force_utf8_output()
     _cfg.update(paths=list(paths) if paths else None, scan=scan, deep_scan=deep_scan,
                 tolerance=tolerance, port=port, token=secrets.token_urlsafe(24))
     httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)

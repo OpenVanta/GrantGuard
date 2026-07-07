@@ -5,6 +5,7 @@ Parses CLI options, resolves audit targets, and prints audit results.
 import argparse
 import sys
 
+from . import force_utf8_output
 from .core import audit as audit_core
 from .core import sources
 from .core.tolerance import tolerance_from_name
@@ -102,6 +103,7 @@ def run(argv=None):
 
 def run_args(args):
     """Execute an audit from an already-parsed args namespace; return exit code."""
+    force_utf8_output()
     print("═" * 70)
     print("🛡️  GRANTGUARD  —  Claude Code allowlist audit")
     print(f"    {'FIX (writing changes)' if args.fix else 'dry run — no changes'}")
