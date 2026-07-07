@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
   - name: Security vulnerability
-    url: https://github.com/VantaInc/grantguard/security/advisories/new
+    url: https://github.com/OpenVanta/GrantGuard/security/advisories/new
     about: Please report security issues privately, not as public issues.

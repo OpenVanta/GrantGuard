@@ -19,8 +19,8 @@ coverage are all very welcome.
 ## Local setup
 
 ```bash
-git clone https://github.com/VantaInc/grantguard.git
-cd grantguard
+git clone https://github.com/OpenVanta/GrantGuard.git
+cd GrantGuard
 uv run grantguard.py audit     # CLI, dry-run
 uv run grantguard.py           # local web UI
 ```

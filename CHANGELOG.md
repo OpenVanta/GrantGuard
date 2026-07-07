@@ -35,5 +35,5 @@ Initial release.
   `Origin`, resisting DNS-rebinding and CSRF against the write endpoint, and
   caps request body size.
 
-[Unreleased]: https://github.com/VantaInc/grantguard/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/VantaInc/grantguard/releases/tag/v0.1.0
+[Unreleased]: https://github.com/OpenVanta/GrantGuard/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/OpenVanta/GrantGuard/releases/tag/v0.1.0

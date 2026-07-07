@@ -54,12 +54,12 @@ versions of Chrome, Edge, Firefox, and Safari.
 
 1. Clone this repo
    ```bash
-   git clone https://github.com/VantaInc/grantguard.git
+   git clone https://github.com/OpenVanta/GrantGuard.git
    ```
 
 2. Run the web UI
    ```bash
-   cd grantguard
+   cd GrantGuard
    uv run grantguard.py
    ```
 
