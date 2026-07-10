@@ -28,8 +28,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # GrantGuard is pure Python with zero runtime dependencies.
+          # GrantGuard is pure Python and Javascript with zero runtime dependencies.
           - language: python
+            build-mode: none
+          - language: javascript-typescript
             build-mode: none
           # Scan the GitHub Actions workflows themselves (untrusted fork PRs
           # can modify workflow files; CodeQL's actions pack catches
