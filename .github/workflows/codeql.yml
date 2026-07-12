@@ -1,0 +1,59 @@
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    # Weekly scan so newly released CodeQL queries run against unchanged code.
+    - cron: '41 3 * * 2'
+
+# Deny-all at the workflow level; each job declares exactly what it needs
+# (OpenSSF Scorecard: Token-Permissions).
+permissions: {}
+
+concurrency:
+  group: codeql-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # GrantGuard is pure Python and Javascript with zero runtime dependencies.
+          - language: python
+            build-mode: none
+          - language: javascript-typescript
+            build-mode: none
+          # Scan the GitHub Actions workflows themselves (untrusted fork PRs
+          # can modify workflow files; CodeQL's actions pack catches
+          # injection and excessive-permission patterns).
+          - language: actions
+            build-mode: none
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@99df26d4f13ea111d4ec1a7dddef6063f76b97e9 # v4.37.0
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          # Default query suite: high precision, low false-positive rate.
+          # Swap to `security-extended` for broader (noisier) coverage:
+          # queries: security-extended
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@99df26d4f13ea111d4ec1a7dddef6063f76b97e9 # v4.37.0
+        with:
+          category: '/language:${{ matrix.language }}'
