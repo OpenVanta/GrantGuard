@@ -120,7 +120,7 @@ def _set_scope(mode, targets):
         _cfg.update(paths=targets or None, scan=scan, deep_scan=deep_scan,
                     report=report)
         _cfg["gen"] += 1
-    print(f"    scope → {mode}" + (": " + ", ".join(targets) if targets else ""))
+    print(f"    scope -> {mode}" + (": " + ", ".join(targets) if targets else ""))
     return 200, _report_to_json(
         report, scope={"mode": mode, "targets": targets})
 
