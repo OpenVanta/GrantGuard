@@ -12,7 +12,12 @@
 
 # GrantGuard
 
-Audit, review, and clean up your Claude Code standing permissions.
+Audit, review, and clean up your AI coding agents' standing permissions.
+
+GrantGuard audits the permission allowlists that AI coding agents build up as you click
+"always allow" — Claude Code first and foremost, plus the standing-permission surfaces of
+OpenAI Codex, Cursor, OpenCode, Google Antigravity, Pi, and Hermes Agent (see
+[Additional agents](#additional-agents)).
 
 GrantGuard audits the permission allowlist that Claude Code builds up as you click "always allow."
 Hidden away in settings files that are rarely audited, these permissions strings can contain
@@ -155,6 +160,7 @@ flagged rules selected by the active tolerance. Managed settings and
 |---|---|---|
 | 🔑 Inline credential or API key | remove | `curl -H "Authorization: Bearer <token>" …` |
 | 🗝️ Credential-store read | remove | `security find-generic-password *` (macOS), `secret-tool …` (Linux), `cmdkey` (Windows) |
+| 🤖 Approvals/review disabled | remove | `approval_policy = never` (Codex), `approvals.mode = off` (Hermes), `approvalMode = unrestricted` (Cursor), blanket `permission = allow` (OpenCode) |
 | 💣 Destructive wildcards | remove | `git reset *`, `rm -rf …`, `pkill` |
 | 🚀 Unprompted remote push | remove | `git push *` |
 | 🌫️ Overly broad wildcards | review | `npm install *`, `gh api *` |
@@ -194,6 +200,28 @@ GrantGuard is scoped to local Claude Code permission allowlists. It reads settin
 | File-based managed drop-ins | `managed-settings.d/*.json` beside `managed-settings.json` | No | No |
 | Server-managed settings | Delivered by the Claude.ai admin console, with no local JSON file to inspect | No | No |
 | MDM / OS policy settings | macOS `com.anthropic.claudecode` managed preferences; Windows `HKLM` / `HKCU` policy registry | No | No |
+
+## Additional agents
+
+Beyond Claude Code, the default audit also inspects the user-scope standing-permission
+surfaces of six other AI coding agents when their config files exist. Grants are
+flattened into rule strings and classified by the same detectors; sources are editable
+only where a rebuild-write is provably safe (strict JSON), and are otherwise surfaced
+read-only (TOML/YAML/JSONC configs, whose comments a stdlib rewrite would destroy, and
+secret-bearing files).
+
+| Agent | Source | What is audited | Editable? |
+|---|---|---|---|
+| OpenAI Codex | `~/.codex/config.toml`, `~/.codex/rules/*.rules` | `approval_policy`, `sandbox_mode`, workspace-write network/roots, per-project `trust_level`, profile overrides; execpolicy `allow` rules | No (read-only) |
+| Cursor | `~/.cursor/cli-config.json`, `~/.cursor/permissions.json`, `<repo>/.cursor/cli.json`, `<repo>/.cursor/permissions.json` | CLI `permissions.allow` patterns, `approvalMode`, sandbox/web-fetch policy; IDE `terminalAllowlist`, `mcpAllowlist`, auto-run instructions | Allowlists yes; policy read-only |
+| OpenCode | `~/.config/opencode/opencode.json[c]`, `<repo>/opencode.json[c]`, `<repo>/.opencode/opencode.json[c]`, managed config | `permission` blocks (blanket, per-tool, and glob-pattern maps), per-agent overrides | `.json` yes; `.jsonc`/managed read-only |
+| Google Antigravity | `~/.gemini/config/config.json`, `~/.gemini/config/projects/*.json`, `~/.gemini/config/mcp_config.json` | `allowedCommands`, permission grants, auto-execution/review/internet policies, registered MCP servers | Grant arrays yes; policy/projects/MCP read-only |
+| Pi | `~/.pi/agent/trust.json`, `~/.pi/agent/settings.json` | Project-trust grants (incl. blanket ancestor trust), `defaultProjectTrust`, standing package/extension/skill loads | Yes |
+| Hermes Agent | `~/.hermes/config.yaml`, `~/.hermes/.env` | `command_allowlist`, approvals mode/cron auto-approve, subagent auto-approve; YOLO/allow-all-users env policy keys (never secret values) | No (read-only) |
+
+Protective entries (deny lists, `ask` rules) are never flagged or removed. Project-scope
+agent files are audited when a target directory is passed explicitly. Deny-list and
+tolerance semantics match the Claude Code audit.
 
 ## Privacy
 

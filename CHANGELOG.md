@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Multi-agent support: the default audit now also inspects the standing-permission
+  surfaces of six additional AI coding agents when present — OpenAI Codex
+  (`~/.codex/config.toml`, execpolicy `rules/*.rules`), Cursor (CLI
+  `cli-config.json` / `cli.json`, IDE `permissions.json`), OpenCode
+  (`opencode.json[c]` user/project/managed `permission` blocks), Google
+  Antigravity (`~/.gemini/config/` grants, policies, MCP registry), Pi
+  (project-trust store and settings grants), and Hermes Agent (`config.yaml`
+  allowlist/approvals, `.env` policy keys — names only, never secret values).
+  New `grantguard/core/agents/` package; sources are editable only where a
+  rebuild-write is provably safe (strict JSON), read-only otherwise.
+- New risk category **AUTONOMY** (🤖 "Disables approval/review — unrestricted
+  autonomy") for grants that turn off human review entirely — e.g. Codex
+  `approval_policy = never` / `sandbox_mode = danger-full-access`, Hermes
+  `approvals.mode: off` / YOLO env, Cursor `approvalMode: unrestricted`,
+  OpenCode blanket `permission = allow`, Pi `defaultProjectTrust = always`,
+  Antigravity eager auto-execution. Flagged **remove** under both tolerances.
+- Dependency-free minimal TOML and YAML readers (`core/tomlread.py`,
+  `core/yamlread.py`) so agent configs parse on Python 3.10 with no
+  third-party packages; both degrade safely (skip, never guess) on
+  out-of-subset syntax.
+
 ## [0.1.0] - 2026-07-07
 
 Initial release.
