@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Three more agents added to the multi-agent audit: **GitHub Copilot** (CLI
+  `~/.copilot/permissions-config.json` saved tool approvals — editable — plus
+  read-only `settings.json` allowed URLs, `config.json` trusted folders, MCP
+  servers, and VS Code agent-mode `chat.tools.*` auto-approve keys),
+  **Windsurf** (Cascade `autoExecutionPolicy` / command allowlist and MCP
+  servers, read-only), and **OpenClaw** (JSON5 `openclaw.json` exec/elevated/
+  channel-admission/gateway/plugin grants, read-only; strict-JSON
+  `exec-approvals.json` allowlist, editable). AUTONOMY detectors extended for
+  each (`chat.tools.global.autoApprove`, Windsurf `turbo`, OpenClaw
+  `exec.security = full` / open `dmPolicy` / `gateway.auth.mode = none`).
 - Multi-agent support: the default audit now also inspects the standing-permission
   surfaces of six additional AI coding agents when present — OpenAI Codex
   (`~/.codex/config.toml`, execpolicy `rules/*.rules`), Cursor (CLI

@@ -16,8 +16,8 @@ Audit, review, and clean up your AI coding agents' standing permissions.
 
 GrantGuard audits the permission allowlists that AI coding agents build up as you click
 "always allow" — Claude Code first and foremost, plus the standing-permission surfaces of
-OpenAI Codex, Cursor, OpenCode, Google Antigravity, Pi, and Hermes Agent (see
-[Additional agents](#additional-agents)).
+OpenAI Codex, Cursor, OpenCode, Google Antigravity, Pi, Hermes Agent, GitHub
+Copilot, Windsurf, and OpenClaw (see [Additional agents](#additional-agents)).
 
 GrantGuard audits the permission allowlist that Claude Code builds up as you click "always allow."
 Hidden away in settings files that are rarely audited, these permissions strings can contain
@@ -218,6 +218,9 @@ secret-bearing files).
 | Google Antigravity | `~/.gemini/config/config.json`, `~/.gemini/config/projects/*.json`, `~/.gemini/config/mcp_config.json` | `allowedCommands`, permission grants, auto-execution/review/internet policies, registered MCP servers | Grant arrays yes; policy/projects/MCP read-only |
 | Pi | `~/.pi/agent/trust.json`, `~/.pi/agent/settings.json` | Project-trust grants (incl. blanket ancestor trust), `defaultProjectTrust`, standing package/extension/skill loads | Yes |
 | Hermes Agent | `~/.hermes/config.yaml`, `~/.hermes/.env` | `command_allowlist`, approvals mode/cron auto-approve, subagent auto-approve; YOLO/allow-all-users env policy keys (never secret values) | No (read-only) |
+| GitHub Copilot | `~/.copilot/permissions-config.json`, `~/.copilot/settings.json`, `~/.copilot/config.json`, `~/.copilot/mcp-config.json`, VS Code `settings.json` (user + workspace), repo `.github/copilot/settings.json` | CLI saved tool approvals (commands, blanket read/write, MCP, allowed dirs), allowed URLs, trusted folders, MCP servers; VS Code `chat.tools.global.autoApprove` and `chat.tools.terminal.autoApprove` | CLI `permissions-config.json` yes; JSONC/state/VS Code read-only |
+| Windsurf | `~/Library/Application Support/Windsurf/User/settings.json`, `~/.codeium/windsurf/mcp_config.json` | Cascade `autoExecutionPolicy` (turbo), `cascadeCommandsAllowList`, MCP servers | No (read-only) |
+| OpenClaw | `~/.openclaw/openclaw.json`, `~/.openclaw/exec-approvals.json` | `tools.exec` security/ask, elevated exec, tool allowlist, filesystem scope, channel admission (`dmPolicy: open`), gateway auth mode, node auto-pair CIDRs, plugin trust; exec-approval allowlist patterns | `exec-approvals.json` allowlist yes; JSON5 config read-only |
 
 Protective entries (deny lists, `ask` rules) are never flagged or removed. Project-scope
 agent files are audited when a target directory is passed explicitly. Deny-list and
