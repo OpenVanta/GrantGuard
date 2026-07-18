@@ -9,6 +9,7 @@ import platform
 from collections.abc import Iterable
 
 from . import detectors
+from .agents import discover_agent_project_sources, discover_agent_user_sources
 from .types import (
     DiscoveryMethod, PermissionDocument, PermissionDocumentInfo, PermissionRule,
     PermissionScope, RemovalResult, RemovalStatus, RiskCategory, RuleReadResult,
@@ -183,6 +184,7 @@ def discover_user_sources() -> tuple[PermissionDocument, ...]:
             docs.append(_settings_doc(path, scope, DiscoveryMethod.PRECEDENCE_CHAIN,
                                       label, editable))
     docs.extend(discover_claude_state())
+    docs.extend(discover_agent_user_sources())
     return tuple(docs)
 
 
@@ -202,6 +204,12 @@ def resolve_explicit_inputs(inputs: Iterable[str]) -> tuple[PermissionDocument, 
             claude = p if os.path.basename(p) == ".claude" else os.path.join(p, ".claude")
             cand = [os.path.join(claude, "settings.json"),
                     os.path.join(claude, "settings.local.json")]
+            if os.path.basename(p) != ".claude":
+                for doc in discover_agent_project_sources(p):
+                    real = os.path.realpath(doc.info.path)
+                    if real not in seen:
+                        seen.add(real)
+                        docs.append(doc)
         else:
             cand = [p]
         for fp in cand:
@@ -455,7 +463,8 @@ def select_documents(targets: Iterable[str] | None = None, scan: bool = False,
             scan_documents(dirs, include_default_roots=False, **depth),
             resolve_explicit_inputs(files))
     if deep_scan:
-        return scan_documents() + discover_claude_state()
+        return _merge_documents(scan_documents(), discover_claude_state(),
+                                discover_agent_user_sources())
     if target_list:
         return resolve_explicit_inputs(target_list)
     return discover_user_sources()

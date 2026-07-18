@@ -13,6 +13,7 @@ DEFAULT_TOLERANCE = TableAuditTolerance(
     recommendations={
         RiskCategory.SECRET: _TOSS,
         RiskCategory.KEYCHAIN: _TOSS,
+        RiskCategory.AUTONOMY: _TOSS,
         RiskCategory.DESTRUCTIVE: _TOSS,
         RiskCategory.REMOTE_PUSH: _TOSS,
         RiskCategory.OVERBROAD: _SIDEYE,
@@ -25,6 +26,7 @@ PERMISSIVE_TOLERANCE = TableAuditTolerance(
     recommendations={
         RiskCategory.SECRET: _TOSS,
         RiskCategory.KEYCHAIN: _TOSS,
+        RiskCategory.AUTONOMY: _TOSS,
         RiskCategory.DESTRUCTIVE: _TOSS,
         RiskCategory.REMOTE_PUSH: _TOSS,
         RiskCategory.OVERBROAD: _VIP,

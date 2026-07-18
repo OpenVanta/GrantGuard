@@ -213,12 +213,62 @@ OVERBROAD_DETECTORS = [
     )
 ]
 
+# Agent-policy grants that disable approval/review entirely. These match the
+# flattened rule strings the per-agent sources emit (see core/agents/), so the
+# patterns are anchored to those exact shapes rather than free-form commands.
+AUTONOMY_DETECTORS = [
+    PatternDetector(
+        category=RiskCategory.AUTONOMY,
+        pattern=re.compile(pattern_source),
+    )
+    for pattern_source in (
+        r"^(?:profile\.[\w.-]{1,64}: )?approval_policy = never$",       # Codex
+        r"^(?:profile\.[\w.-]{1,64}: )?sandbox_mode = danger-full-access$",
+        r"^approvals\.mode = off$",                                     # Hermes
+        r"^approvals\.cron_mode = approve$",
+        r"^delegation\.subagent_auto_approve = true$",
+        r"^env: HERMES_YOLO_MODE=1$",
+        r"^env: [A-Z_]*ALLOW_ALL_USERS=true$",
+        r"^approvalMode = unrestricted$",                               # Cursor
+        r"^defaultProjectTrust = always$",                              # Pi
+        r"^trust: (?:/|/Users/[^/ ]+|/home/[^/ ]+) = true$",            # Pi blanket trust
+        r"^(?:agent\.[\w.-]{1,64}\.)?permission = allow$",              # OpenCode blanket
+        r"^(?:agent\.[\w.-]{1,64}\.)?permission\.(?:bash|edit) = allow$",
+        r"^autoExecutionPolicy = CASCADE_COMMANDS_AUTO_EXECUTION_EAGER$",  # Antigravity turbo
+        r"^artifactReviewMode = TURBO$",
+    )
+]
+
+# Agent-policy grants that broaden reach without fully disabling review.
+AGENT_OVERBROAD_DETECTORS = [
+    PatternDetector(
+        category=RiskCategory.OVERBROAD,
+        pattern=re.compile(pattern_source),
+    )
+    for pattern_source in (
+        r"^autoExecutionPolicy = CASCADE_COMMANDS_AUTO_EXECUTION_(?:AUTO|PROCEED_IN_SANDBOX)$",
+        r"^internetAccessPolicy = ALLOW$",
+        r"^(?:fileAccessPolicy|internetPolicy) = ALLOW$",
+        r"^sandbox(?:AllowNetwork = true|\.networkAccess = allow_all)$",
+        r"^(?:profile\.[\w.-]{1,64}: )?sandbox_workspace_write\.network_access = true$",
+        r"^writable_root: (?:/|/Users/[^/ ]+|/home/[^/ ]+)$",
+        r"^(?:agent\.[\w.-]{1,64}\.)?permission\.webfetch = allow$",
+        r"^Shell\(\*{1,2}\)$|^Shell: \*{1,2}$",
+        r"^Mcp(?:\(\*(?::\*)?\)|: \*)$",
+        r"^WebFetch\(\*\)$",
+        r"^execpolicy allow: \[\s*\"(?:bash|sh|zsh|curl|wget|python3?|node)\"\s*\]$",
+        r"^shellCommandPrefix = ",
+    )
+]
+
 PATTERN_DETECTORS = (
     SECRET_DETECTORS
     + KEYCHAIN_DETECTORS
+    + AUTONOMY_DETECTORS
     + DESTRUCTIVE_DETECTORS
     + REMOTE_PUSH_DETECTORS
     + OVERBROAD_DETECTORS
+    + AGENT_OVERBROAD_DETECTORS
 )
 
 def apply_detectors(rule_text: str) -> DetectorResult:

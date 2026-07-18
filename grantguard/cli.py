@@ -95,7 +95,7 @@ def _select_documents(args):
 def run(argv=None):
     ap = add_audit_args(argparse.ArgumentParser(
         prog="grantguard",
-        description="🛡️ GrantGuard — audit & clean your Claude Code permission allowlist",
+        description="🛡️ GrantGuard — audit & clean your AI coding agents' permission allowlists",
     ))
     return run_args(ap.parse_args(argv))
 
@@ -103,7 +103,7 @@ def run(argv=None):
 def run_args(args):
     """Execute an audit from an already-parsed args namespace; return exit code."""
     print("═" * 70)
-    print("🛡️  GRANTGUARD  —  Claude Code allowlist audit")
+    print("🛡️  GRANTGUARD  —  AI agent allowlist audit")
     print(f"    {'FIX (writing changes)' if args.fix else 'dry run — no changes'}")
 
     try:
@@ -124,7 +124,7 @@ def run_args(args):
     elif targets:
         print("    targets:", ", ".join(targets))
     else:
-        print("    inspecting user-level Claude settings sources")
+        print("    inspecting user-level agent settings sources")
 
     report = audit_core.audit_documents(documents, tolerance, project_root=None)
     print(f"    platform: {report.platform}")
