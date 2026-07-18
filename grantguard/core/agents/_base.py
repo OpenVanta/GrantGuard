@@ -19,6 +19,18 @@ from ..types import (
 MAX_CONFIG_BYTES = 5 * 1024 * 1024
 
 
+def str_list(value) -> list:
+    """Return the string items of a JSON value that should be a list.
+
+    Config files are user-authored and may hold the wrong type where a list is
+    expected. Iterating ``value or []`` on a stray string would yield one junk
+    rule per character, and on a non-iterable would raise mid-audit. This
+    collapses any non-list (or non-string item) to empty, so a malformed config
+    degrades to "no grants surfaced" instead of crashing or emitting garbage.
+    """
+    return [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
+
+
 def read_text(path: str) -> str:
     """Read a config file with a size cap; raises OSError like open()."""
     if os.path.getsize(path) > MAX_CONFIG_BYTES:
@@ -132,7 +144,7 @@ class ReadOnlyRulesDocument:
     def read_rules(self) -> RuleReadResult:
         try:
             texts = list(self._reader(self.info.path))
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, TypeError) as exc:
             return RuleReadResult(RuleReadStatus.ERROR_FILE_IO, (), str(exc))
         return RuleReadResult(
             RuleReadStatus.OK,
@@ -174,7 +186,7 @@ class JsonListGrantDocument:
     def read_rules(self) -> RuleReadResult:
         try:
             data = load_json(self.info.path)
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, TypeError) as exc:
             return RuleReadResult(RuleReadStatus.ERROR_FILE_IO, (), str(exc))
         rules = tuple(PermissionRule(self._render(r))
                       for r in self._array(data) if isinstance(r, str))
@@ -202,7 +214,7 @@ class JsonListGrantDocument:
             with open(self.info.path, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2)
                 f.write("\n")
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, TypeError) as exc:
             return RemovalResult(RemovalStatus.ERROR_FILE_IO, 0, None, False,
                                  str(exc))
         from .. import detectors
@@ -234,7 +246,7 @@ class MappedJsonGrantDocument:
         try:
             data = load_json(self.info.path, jsonc=self._jsonc)
             pairs = self._extract(data)
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, TypeError) as exc:
             return RuleReadResult(RuleReadStatus.ERROR_FILE_IO, (), str(exc))
         return RuleReadResult(
             RuleReadStatus.OK,
@@ -262,7 +274,7 @@ class MappedJsonGrantDocument:
             with open(self.info.path, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2)
                 f.write("\n")
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, TypeError) as exc:
             return RemovalResult(RemovalStatus.ERROR_FILE_IO, 0, None, False,
                                  str(exc))
         return RemovalResult(RemovalStatus.APPLIED, removed,

@@ -46,7 +46,7 @@ def _policy_rules(data, prefix=""):
     if isinstance(ws, dict):
         if ws.get("network_access") is True:
             rules.append(f"{prefix}sandbox_workspace_write.network_access = true")
-        for root in ws.get("writable_roots") or []:
+        for root in _base.str_list(ws.get("writable_roots")):
             if isinstance(root, str):
                 rules.append(f"{prefix}writable_root: {root}")
     return rules

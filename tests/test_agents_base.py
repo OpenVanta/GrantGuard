@@ -393,3 +393,38 @@ class EscapedBackslashRegression(unittest.TestCase):
         parsed = jsonlib.loads(_base.strip_jsonc(text))
         self.assertEqual(parsed["a"], "C:\\dir\\")
         self.assertEqual(parsed["b"], [1, 2])
+
+
+class StrListGuard(unittest.TestCase):
+    """A config key that should be a list but holds the wrong type must
+    degrade to no rules, never crash or emit per-character junk (bug-fix
+    class sweep across every agent module's list iterations)."""
+
+    def test_str_list_shapes(self):
+        self.assertEqual(_base.str_list(["a", "b"]), ["a", "b"])
+        self.assertEqual(_base.str_list("bash"), [])       # not per-char
+        self.assertEqual(_base.str_list(42), [])           # non-iterable
+        self.assertEqual(_base.str_list(None), [])
+        self.assertEqual(_base.str_list({"a": 1}), [])
+        self.assertEqual(_base.str_list(["ok", 7, {}]), ["ok"])  # drops non-str
+
+    def test_reader_over_malformed_never_crashes(self):
+        # A read-only reader that iterates a string-typed grant list must
+        # surface zero rules (not garbage, not an exception).
+        import json as jsonlib
+        import tempfile
+        from grantguard.core.agents import openclaw
+        from grantguard.core.types import (
+            PermissionDocumentInfo, PermissionScope, DiscoveryMethod,
+            RuleReadStatus)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "openclaw.json")
+            with open(path, "w") as f:
+                jsonlib.dump({"tools": {"allow": "exec", "exec": {"security": 5}},
+                             "plugins": {"allow": 99}}, f)
+            doc = _base.ReadOnlyRulesDocument(PermissionDocumentInfo(
+                path, PermissionScope.USER, DiscoveryMethod.PRECEDENCE_CHAIN,
+                "x", False), openclaw._config_reader)
+            rr = doc.read_rules()
+            self.assertIs(rr.status, RuleReadStatus.OK)
+            self.assertEqual(rr.rules, ())

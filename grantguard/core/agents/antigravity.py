@@ -46,7 +46,7 @@ def _grants_extract(data):
     """Editable grants: allowedCommands + globalPermissionGrants.allow."""
     pairs = []
     settings = _settings(data)
-    for cmd in settings.get("allowedCommands") or []:
+    for cmd in _base.str_list(settings.get("allowedCommands")):
         if not isinstance(cmd, str):
             continue
 
@@ -57,7 +57,7 @@ def _grants_extract(data):
         pairs.append((f"command: {cmd}", remove_cmd))
     grants = settings.get("globalPermissionGrants")
     if isinstance(grants, dict):
-        for grant in grants.get("allow") or []:
+        for grant in _base.str_list(grants.get("allow")):
             if not isinstance(grant, str):
                 continue
 
@@ -94,7 +94,7 @@ def _project_reader(path):
     rules = []
     grants = data.get("permissionGrants")
     if isinstance(grants, dict):
-        for grant in grants.get("allow") or []:
+        for grant in _base.str_list(grants.get("allow")):
             if isinstance(grant, str):
                 rules.append(f"grant: {grant}")
     settings = data.get("settings")

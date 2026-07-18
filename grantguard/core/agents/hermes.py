@@ -39,7 +39,7 @@ def _hermes_home() -> str:
 def _config_reader(path):
     data = yamlread.load_yaml(_base.read_text(path))
     rules = []
-    for entry in data.get("command_allowlist") or []:
+    for entry in _base.str_list(data.get("command_allowlist")):
         if isinstance(entry, str):
             rules.append(f"command_allowlist: {entry}")
     approvals = data.get("approvals")

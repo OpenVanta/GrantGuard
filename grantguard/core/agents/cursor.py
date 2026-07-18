@@ -56,7 +56,7 @@ def _policy_reader(path):
             rules.append("sandbox.networkAccess = allow_all")
         if sandbox.get("mode") == "disabled":
             rules.append("sandbox.mode = disabled")
-    for domain in data.get("webFetchDomainAllowlist") or []:
+    for domain in _base.str_list(data.get("webFetchDomainAllowlist")):
         if isinstance(domain, str):
             rules.append(f"WebFetch({domain})")
     return rules
@@ -68,7 +68,7 @@ def _autorun_reader(path):
     autorun = data.get("autoRun")
     rules = []
     if isinstance(autorun, dict):
-        for instr in autorun.get("allow_instructions") or []:
+        for instr in _base.str_list(autorun.get("allow_instructions")):
             if isinstance(instr, str):
                 rules.append(f"autoRun.allow: {instr}")
     return rules

@@ -42,7 +42,7 @@ def _settings_extract(data):
             d.pop("defaultProjectTrust", None)
         pairs.append(("defaultProjectTrust = always", remove_default))
     for array_key in _LOAD_ARRAYS:
-        for entry in data.get(array_key) or []:
+        for entry in _base.str_list(data.get(array_key)):
             if not isinstance(entry, str):
                 continue
 
