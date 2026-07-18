@@ -8,10 +8,14 @@ layer consumes; the audit layer stays unaware of concrete agents.
 from collections.abc import Iterable
 
 from ..types import PermissionDocument
-from . import antigravity, codex, cursor, hermes, opencode, pi
+from . import (
+    antigravity, codex, copilot, cursor, hermes, opencode, openclaw, pi,
+    windsurf,
+)
 
 # Display order in reports: alphabetical by agent name.
-_AGENT_MODULES = (antigravity, codex, cursor, hermes, opencode, pi)
+_AGENT_MODULES = (antigravity, codex, copilot, cursor, hermes, opencode,
+                  openclaw, pi, windsurf)
 
 
 def discover_agent_user_sources() -> tuple[PermissionDocument, ...]:

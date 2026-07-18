@@ -236,6 +236,14 @@ AUTONOMY_DETECTORS = [
         r"^(?:agent\.[\w.-]{1,64}\.)?permission\.(?:bash|edit) = allow$",
         r"^autoExecutionPolicy = CASCADE_COMMANDS_AUTO_EXECUTION_EAGER$",  # Antigravity turbo
         r"^artifactReviewMode = TURBO$",
+        r"^chat\.tools\.global\.autoApprove = true$",                   # Copilot VS Code blanket
+        r"^autoExecutionPolicy = turbo$",                              # Windsurf turbo
+        r"^tools\.exec\.security = full$",                             # OpenClaw unrestricted shell
+        r"^tools\.exec\.mode = full$",
+        r"^tools\.elevated\.enabled = true",                          # OpenClaw elevated exec
+        r"^gateway\.auth\.mode = none$",                              # OpenClaw open gateway
+        r"^channel [\w.-]{1,64}\.(?:dm|group)Policy = open$",         # OpenClaw open admission
+        r"^exec-approvals\.defaults\.security = full$",
     )
 ]
 
@@ -258,6 +266,19 @@ AGENT_OVERBROAD_DETECTORS = [
         r"^WebFetch\(\*\)$",
         r"^execpolicy allow: \[\s*\"(?:bash|sh|zsh|curl|wget|python3?|node)\"\s*\]$",
         r"^shellCommandPrefix = ",
+        r"^allowedUrl: \*$",                                          # Copilot URL wildcard
+        r"^trustedFolder: (?:/|/Users/[^/ ]+|/home/[^/ ]+)$",         # Copilot blanket trust
+        r"^tool-approval \[[^\]]*\]: (?:write|read)$",                # Copilot blanket write/read
+        r"^tool-approval \[[^\]]*\]: command \S+:\*$",                # Copilot command-family wildcard
+        r"^allowed-directory \[[^\]]*\]: (?:/|/Users/[^/ ]+|/home/[^/ ]+)$",  # Copilot blanket dir
+        r"^exec-approval \[[^\]]*\]: (?:/bin/)?(?:bash|sh|zsh|python3?|node|curl|wget)\b",  # OpenClaw shell allowlist
+        r"^terminal\.(?:autoApprove|allowList): (?:bash|sh|zsh|/bin/(?:ba)?sh|npx|node|python3?|curl|wget)\b",
+        r"^cascadeAllow: (?:bash|sh|zsh|npx|node|python3?|curl|wget|scp)\b",  # Windsurf broad allow
+        r"^tools\.allow: (?:exec|bash|shell|group:runtime)$",         # OpenClaw broad tool grant
+        r"^tools\.fs\.workspaceOnly = false$",                        # OpenClaw unrestricted FS
+        r"^gateway\.nodes\.autoApproveCidr: ",                        # OpenClaw node auto-pair
+        r"^tools\.exec\.ask = off$",
+        r"^exec-approvals\.defaults\.ask = off$",
     )
 ]
 
