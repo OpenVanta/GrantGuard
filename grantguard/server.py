@@ -144,6 +144,7 @@ def _report_to_json(report, scope=None):
         out_sources.append({
             "path": info.path,
             "label": info.label,
+            "agent": info.agent,
             "editable": info.editable,
             "total": da.total,
             "counts": {c.value: n for c, n in da.counts.items()},

@@ -428,3 +428,35 @@ class StrListGuard(unittest.TestCase):
             rr = doc.read_rules()
             self.assertIs(rr.status, RuleReadStatus.OK)
             self.assertEqual(rr.rules, ())
+
+
+class AgentTagging(unittest.TestCase):
+    """The discovery aggregator stamps each document with its owning agent,
+    and Claude sources keep the default."""
+
+    def test_default_agent_is_claude_code(self):
+        from grantguard.core.types import (
+            PermissionDocumentInfo, PermissionScope, DiscoveryMethod)
+        info = PermissionDocumentInfo(
+            "/x", PermissionScope.USER, DiscoveryMethod.PRECEDENCE_CHAIN,
+            "x", True)
+        self.assertEqual(info.agent, "Claude Code")
+
+    def test_aggregator_tags_agent_name(self):
+        import json as jsonlib
+        import tempfile
+        from unittest import mock
+        from grantguard.core.agents import discover_agent_user_sources
+        with tempfile.TemporaryDirectory() as tmp:
+            copilot_dir = os.path.join(tmp, ".copilot")
+            os.makedirs(copilot_dir)
+            with open(os.path.join(copilot_dir, "config.json"), "w") as f:
+                jsonlib.dump({"trustedFolders": ["/x"]}, f)
+            with mock.patch.dict(os.environ,
+                                 {"HOME": tmp, "USERPROFILE": tmp}, clear=False):
+                os.environ.pop("OPENCLAW_CONFIG_PATH", None)
+                os.environ.pop("OPENCLAW_STATE_DIR", None)
+                docs = discover_agent_user_sources()
+            agents = {d.info.agent for d in docs}
+            self.assertIn("GitHub Copilot", agents)
+            self.assertNotIn("Claude Code", agents)  # only agent sources here

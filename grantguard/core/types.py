@@ -106,6 +106,9 @@ class PermissionDocumentInfo:
     discovered_by: DiscoveryMethod
     label: str
     editable: bool
+    # Which AI coding agent this document belongs to. Claude Code sources keep
+    # the default; per-agent sources are tagged by the discovery aggregator.
+    agent: str = "Claude Code"
 
 
 class RuleReadStatus(Enum):
