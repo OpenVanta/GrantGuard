@@ -30,8 +30,10 @@ explicit web-fetch or remote-server grant raises the finding's severity rather
 than establishing it.
 """
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
+
+from .detectors import MAX_SCAN_LEN
 
 
 class Capability(Enum):
@@ -61,10 +63,20 @@ class Enabler:
     name: str
     capability: Capability
     pattern: re.Pattern
+    # Literal substrings that disqualify a match. Plain membership tests rather
+    # than a negative lookahead: a lookahead containing `.*` is re-evaluated at
+    # every start position, which is quadratic on long rule text, and rule text
+    # can come from a file that arrived with a checkout.
+    unless: tuple = field(default=(), kw_only=True)
+
+    def matches(self, text: str) -> bool:
+        if any(token in text for token in self.unless):
+            return False
+        return bool(self.pattern.search(text))
 
 
-def _e(name, capability, source, flags=0):
-    return Enabler(name, capability, re.compile(source, flags))
+def _e(name, capability, source, flags=0, unless=()):
+    return Enabler(name, capability, re.compile(source, flags), unless=unless)
 
 
 _D, _U, _E, _G = (Capability.PRIVATE_DATA, Capability.UNTRUSTED_INPUT,
@@ -72,10 +84,10 @@ _D, _U, _E, _G = (Capability.PRIVATE_DATA, Capability.UNTRUSTED_INPUT,
 
 # Destinations that never leave the machine, so a command aimed at one of them
 # is not a way out.
-_NOT_LOOPBACK = r"(?!.*(?:localhost|127\.0\.0\.1|\[::1\]))"
+LOOPBACK_TOKENS = ("localhost", "127.0.0.1", "[::1]")
 
 
-def _per_command(capability, sources, guard=""):
+def _per_command(capability, sources, unless=()):
     """One enabler per command, never one enabler covering a family.
 
     Granularity is the whole point. If ``curl`` and ``wget`` shared an enabler,
@@ -83,7 +95,7 @@ def _per_command(capability, sources, guard=""):
     as closed while the other command was still granted — the precise failure
     this module exists to avoid, one level further down.
     """
-    return tuple(_e(name, capability, guard + pattern)
+    return tuple(_e(name, capability, pattern, unless=unless)
                  for name, pattern in sources.items())
 
 
@@ -100,6 +112,7 @@ _CREDENTIAL_STORE_COMMANDS = {
 
 ENABLERS: tuple[Enabler, ...] = (
     # Reaching private data.
+    _e("unrestricted shell", _D, r"^Bash\(\*{1,2}\)$|^Bash$|^Shell\(\*{1,2}\)$|^Shell: \*{1,2}$"),
     *_per_command(_D, _CREDENTIAL_STORE_COMMANDS),
     _e("home directory", _D,
        r"^(?:Read|Edit|Write)\((?:~|/Users/[^/)]+|/home/[^/)]+)/?\*{0,2}\)$"
@@ -116,18 +129,22 @@ ENABLERS: tuple[Enabler, ...] = (
 
     # Ingesting content the user did not author.
     _e("web fetch", _U, r"^WebFetch\(\*?\)$|^WebFetch\b|^(?:.*\b)?permission\.webfetch = allow$"),
-    _e("remote server", _U,
-       r"^mcp server [^:]{0,128}: https?://(?!localhost|127\.0\.0\.1|\[::1\])"),
+    _e("remote server", _U, r"^mcp server [^:]{0,128}: https?://",
+       unless=LOOPBACK_TOKENS),
 
+    # A grant of the whole shell provides every command at once, including
+    # every egress command below. Without this, the single most dangerous
+    # grant a user can make would contribute nothing to the analysis.
+    _e("unrestricted shell", _E, r"^Bash\(\*{1,2}\)$|^Bash$|^Shell\(\*{1,2}\)$|^Shell: \*{1,2}$"),
     # Sending data outward. One enabler per command; see _per_command.
-    *_per_command(_E, _EGRESS_COMMANDS, guard=_NOT_LOOPBACK),
+    *_per_command(_E, _EGRESS_COMMANDS, unless=LOOPBACK_TOKENS),
     _e("git push", _E, r"git\s+push\b"),
     _e("web fetch", _E, r"^WebFetch\(\*?\)$|^WebFetch\b"),
-    _e("remote server", _E,
-       r"^mcp server [^:]{0,128}: https?://(?!localhost|127\.0\.0\.1|\[::1\])"),
+    _e("remote server", _E, r"^mcp server [^:]{0,128}: https?://",
+       unless=LOOPBACK_TOKENS),
     _e("outbound hook", _E,
-       r"^hook [^:]{0,128}: (?!.*(?:localhost|127\.0\.0\.1|\[::1\]))"
-       r".{0,512}?\b(?:curl|wget|nc|ncat|scp|rsync)\b"),
+       r"^hook [^:]{0,128}: .{0,512}?\b(?:curl|wget|nc|ncat|scp|rsync)\b",
+       unless=LOOPBACK_TOKENS),
 
     # Acting without a person in the loop. These are the same settings the
     # per-rule detectors already classify; listed here so the combined view can
@@ -156,10 +173,57 @@ MERGEABLE_AGENTS = frozenset({"Claude Code"})
 
 
 def enablers_in(text: str) -> tuple[Enabler, ...]:
-    """Every enabler a single rule string provides."""
+    """Every enabler a single rule string provides.
+
+    Scanning is capped at the same length the detector registry uses: rule text
+    can come from a file that arrived with a checkout, and an unbounded scan
+    lets one oversized value stall an audit.
+    """
     if not isinstance(text, str):
         return ()
-    return tuple(e for e in ENABLERS if e.pattern.search(text))
+    text = text[:MAX_SCAN_LEN]
+    return tuple(e for e in ENABLERS if e.matches(text))
+
+
+# A tool-call grant, e.g. `Bash(curl:*)` -> ("Bash", "curl:*").
+_TOOL_CALL = re.compile(r"^(?P<tool>[A-Za-z][\w-]{0,63})\((?P<argument>.*)\)$", re.DOTALL)
+
+# What remains of a denial's argument after its command, when the denial closes
+# that command off entirely rather than for one target: `curl`, `curl:*`,
+# `curl *`, `curl(*)`. Anything else names a specific target.
+_UNQUALIFIED_REMAINDER = re.compile(r"^[\s:()*]*$")
+
+
+def denial_closes(deny_text: str, enabler: Enabler) -> bool:
+    """Whether a denial actually closes off the way ``enabler`` provides.
+
+    A denial only subtracts an enabler when it is at least as broad as the
+    grant. Two cases this rejects, both of which would otherwise report a clean
+    machine that is not clean:
+
+    ``deny: Bash(curl http://169.254.169.254/*)`` blocks curl against one
+    address. Data can still leave by curl to anywhere else, so egress stays
+    live.
+
+    ``deny: WebFetch(domain:curl.se)`` merely contains the word. It denies
+    reaching a website that happens to be named after the command, and says
+    nothing about running it.
+    """
+    if not isinstance(deny_text, str):
+        return False
+    deny_text = deny_text[:MAX_SCAN_LEN]
+    if not enabler.matches(deny_text):
+        return False
+
+    call = _TOOL_CALL.match(deny_text.strip())
+    scope = call.group("argument") if call else deny_text
+    match = enabler.pattern.search(scope)
+    if match is None:
+        # The command appears somewhere other than the position the denial
+        # actually governs — a different tool's argument, for instance.
+        return False
+    remainder = scope[:match.start()] + scope[match.end():]
+    return bool(_UNQUALIFIED_REMAINDER.match(remainder))
 
 
 @dataclass(frozen=True)
@@ -201,8 +265,9 @@ def build_profile(subject: str, allow_texts, deny_texts=()) -> CapabilityProfile
             present.setdefault(enabler.capability, set()).add(enabler.name)
 
     for text in deny_texts:
-        for enabler in enablers_in(text):
-            denied.setdefault(enabler.capability, set()).add(enabler.name)
+        for enabler in ENABLERS:
+            if denial_closes(text, enabler):
+                denied.setdefault(enabler.capability, set()).add(enabler.name)
 
     # A coding agent reads the project it is pointed at; see the module note.
     present.setdefault(Capability.UNTRUSTED_INPUT, set()).add(REPOSITORY_CONTENT)

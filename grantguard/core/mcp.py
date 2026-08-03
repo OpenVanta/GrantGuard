@@ -15,11 +15,21 @@ travels with a checkout, so cloning a repository can hand an agent a new server
 it will use without anyone re-approving it.
 
 This module flattens both into the shared rule-string vocabulary so the
-existing detectors classify them. Detection deliberately keys on the *shape of
-the value*, never on the name of the variable holding it: writing
-``"API_KEY": "${MY_KEY}"`` or leaving a value out entirely is the correct,
-common way to configure these servers, and flagging that would bury real
-findings under noise.
+existing detectors classify them.
+
+What that detection does and does not promise, stated precisely because the
+difference matters to anyone relying on it: a finding requires the *value* to
+look like a credential — a recognized vendor prefix, a JWT, a credential in a
+URL's query string or userinfo — or a naming cue on the key holding it paired
+with a value of plausible length. A naming cue alone is never enough: writing
+``"API_KEY": "${MY_KEY}"`` or leaving the value out is the correct, common way
+to configure these servers, and flagging it would bury real findings in noise.
+
+The consequence is a real gap, not a solved problem. A high-entropy credential
+stored under a name that carries no cue — ``"MY_CRED": "hunter2hunter2"`` — is
+not detected. Closing that needs entropy scoring, which brings its own false
+positives; until then this reports what it can recognize, and this paragraph is
+the honest statement of the rest.
 """
 from collections.abc import Iterable
 

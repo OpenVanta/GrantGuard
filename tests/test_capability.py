@@ -73,6 +73,62 @@ class TestDenialAlgebra(unittest.TestCase):
         allow = ["Bash(security find-generic-password *)", "Bash(curl *)"]
         self.assertIsNotNone(finding(allow, deny=["Bash(rsync:*)"]))
 
+    def test_a_denial_scoped_to_one_target_does_not_close_the_command(self):
+        """Blocking curl against one address leaves curl to everywhere else."""
+        allow = ["Bash(security find-generic-password *)", "Bash(curl:*)"]
+        result = finding(allow, deny=["Bash(curl http://169.254.169.254/*)"])
+        self.assertIsNotNone(result, "a target-scoped denial must not read as a closed door")
+        self.assertIn("curl", result.enablers[Capability.EGRESS])
+
+    def test_a_denial_that_merely_contains_the_word_closes_nothing(self):
+        """Denying a website named after a command does not deny the command."""
+        allow = ["Bash(security find-generic-password *)", "Bash(curl:*)"]
+        for deny in ("WebFetch(domain:curl.se)", "Bash(echo curl-is-banned)",
+                     "Read(/docs/curl-notes.md)"):
+            result = finding(allow, deny=[deny])
+            self.assertIsNotNone(result, deny)
+            self.assertIn("curl", result.enablers[Capability.EGRESS], deny)
+
+    def test_a_non_string_denial_closes_nothing(self):
+        """Denial text comes from a user-authored file; wrong types must not raise."""
+        allow = ["Bash(security find-generic-password *)", "Bash(curl *)"]
+        self.assertIsNotNone(finding(allow, deny=[None, 123]))
+
+    def test_a_denial_of_the_whole_command_still_closes_it(self):
+        """The scope check must not over-correct into ignoring real denials."""
+        allow = ["Bash(security find-generic-password *)", "Bash(curl:*)"]
+        for deny in ("Bash(curl:*)", "Bash(curl *)", "Bash(curl)"):
+            self.assertIsNone(finding(allow, deny=[deny]), deny)
+
+
+class TestUnrestrictedShell(unittest.TestCase):
+    """A grant of the whole shell provides every command inside it."""
+
+    def test_wildcard_bash_provides_both_sides_of_the_pairing(self):
+        result = finding(["Bash(*)"])
+        self.assertIsNotNone(result, "the broadest possible grant must not analyze as harmless")
+        self.assertIn("unrestricted shell", result.enablers[Capability.EGRESS])
+        self.assertIn("unrestricted shell", result.enablers[Capability.PRIVATE_DATA])
+
+    def test_other_wildcard_shell_spellings(self):
+        for rule in ("Bash(**)", "Shell(*)", "Shell: *"):
+            self.assertIsNotNone(finding([rule]), rule)
+
+    def test_a_scoped_bash_grant_is_not_an_unrestricted_shell(self):
+        profile = capability.build_profile("x", ["Bash(npm run build)"])
+        self.assertNotIn("unrestricted shell",
+                         profile.live_enablers(Capability.EGRESS))
+
+
+class TestScanIsBounded(unittest.TestCase):
+    def test_oversized_rule_text_does_not_stall_the_scan(self):
+        """Rule text can arrive from a checkout, so its length is not trusted."""
+        import time
+        text = "mcp x env: V=" + "a" * 200_000
+        started = time.perf_counter()
+        capability.enablers_in(text)
+        self.assertLess(time.perf_counter() - started, 1.0)
+
 
 class TestCombinedFinding(unittest.TestCase):
     def test_the_core_pairing_fires(self):

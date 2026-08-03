@@ -144,7 +144,8 @@ SECRET_DETECTORS: list[PatternDetector] = [
     RedactingPatternDetector(
         category=RiskCategory.SECRET,
         pattern=re.compile(
-            r"([?&](?:api[_-]?key|access[_-]?token|auth[_-]?token|token|secret|password|apikey|key)=)"
+            r"([?&](?:api[_-]?key|access[_-]?token|auth[_-]?token|token|secret|password"
+            r"|passwd|pwd|apikey|key|sig|signature|auth|session|credential|pat)=)"
             r"[A-Za-z0-9._\-]{8,}",
             re.IGNORECASE,
         ),
@@ -160,6 +161,21 @@ SECRET_DETECTORS: list[PatternDetector] = [
         category=RiskCategory.SECRET,
         pattern=re.compile(r"(://[^/\s:@]{1,128}:)[^/\s:@]{4,512}(?=@)"),
         allowlist_patterns=(re.compile(r"\$\{|\$[A-Za-z_]"),),
+        redaction_replacement_template=r"\1<REDACTED>",
+    ),
+    # A credential passed as a request header, either as an MCP `headers` entry
+    # or inline in a command's `-H` argument. The header name carries the cue
+    # (`X-Api-Key`, `X-Auth-Token`), which the `Bearer` pattern above does not
+    # cover because the scheme word is absent.
+    RedactingPatternDetector(
+        category=RiskCategory.SECRET,
+        pattern=re.compile(
+            r"((?:-H\s+)?[\"']?[\w-]{0,32}(?:api[_-]?key|auth|token|secret|key)"
+            r"[\w-]{0,32}\s*:\s*)[A-Za-z0-9._\-+/]{12,}",
+            re.IGNORECASE,
+        ),
+        allowlist_patterns=(re.compile(r"\$\{|\$[A-Za-z_]"),
+                            re.compile(r"\b__TRACKED_VAR__\b")),
         redaction_replacement_template=r"\1<REDACTED>",
     ),
     # A JWT is structured rather than vendor-prefixed, so the entropy and

@@ -129,6 +129,30 @@ class TestCredentialDetectionInDefinitions(unittest.TestCase):
         self.assertNotIn("hunter2secret", detection.masked_text)
         self.assertIn("user:", detection.masked_text)   # the identity stays legible
 
+    def test_credential_in_a_named_request_header(self):
+        """A header name is the cue when no scheme word like Bearer is present."""
+        detection = apply_detectors("mcp g header: X-Api-Key: AbCd1234EfGh5678ijkl")
+        self.assertIs(detection.category, RiskCategory.SECRET)
+        self.assertNotIn("AbCd1234EfGh5678ijkl", detection.masked_text)
+
+    def test_credential_in_an_inline_header_argument(self):
+        """Hook and server commands carry headers inline as -H arguments."""
+        detection = apply_detectors(
+            "hook PreToolUse[*]: curl -H 'X-Key: AbCd1234EfGh5678' https://x.example")
+        self.assertIs(detection.category, RiskCategory.SECRET)
+        self.assertNotIn("AbCd1234EfGh5678", detection.masked_text)
+
+    def test_url_credentials_beyond_the_obvious_parameter_names(self):
+        for parameter in ("sig", "signature", "session", "auth", "credential", "pat"):
+            text = f"mcp x server x: https://h/mcp?{parameter}=AbCdEf123456789"
+            detection = apply_detectors(text)
+            self.assertIs(detection.category, RiskCategory.SECRET, parameter)
+            self.assertNotIn("AbCdEf123456789", detection.masked_text, parameter)
+
+    def test_an_ordinary_header_is_not_a_credential(self):
+        self.assertIs(C("mcp g header: Content-Type: application/json"),
+                      RiskCategory.SAFE)
+
     def test_jwt_is_recognized_without_a_vendor_prefix(self):
         token = ("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0"
                  ".dozjgNryP4J3jVmNHl0w5N")
