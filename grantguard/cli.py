@@ -7,6 +7,7 @@ import sys
 
 from .core import audit as audit_core
 from .core import sources
+from .core import capability
 from .core.tolerance import tolerance_from_name
 from .core.types import (
     RISK_CATEGORY_INFO, RISK_CATEGORY_ORDER, RemovalStatus, RuleReadStatus,
@@ -138,6 +139,8 @@ def run_args(args):
 
     total_removed, any_secret, total_flagged, write_failed = 0, False, 0, False
     editable_flagged_after_fix = 0
+    unreadable = sum(1 for da in report.document_audits
+                     if da.read_result.status is RuleReadStatus.ERROR_FILE_IO)
     for da in report.document_audits:
         flagged = da.flagged()
         total_flagged += len(flagged)
@@ -148,17 +151,47 @@ def run_args(args):
             editable_flagged_after_fix += len(flagged) - removed
             write_failed = True
 
+    review = report.needs_review()
+    if review:
+        print("─" * 70)
+        print("🔎 REVIEW BY HAND — settings that grant standing power")
+        print("   These name a setting rather than a list entry, so a fix never")
+        print("   removes them for you; changing one changes what the agent does.")
+        for assessment in review:
+            info = RISK_CATEGORY_INFO[assessment.category]
+            print(f"   {info.emoji} {assessment.display_text}")
+
+    combined = capability.analyze_report(report)
+    if combined:
+        print("─" * 70)
+        print("🧮 COMBINED EXPOSURE — risk from grants held together")
+        for finding in combined:
+            print(f"   [{finding.severity.upper()}] {finding.summary}")
+            for line in finding.why():
+                print(f"      · {line}")
+        print("   No single grant above is the problem; holding them at once is.")
+
+    if unreadable:
+        print("─" * 70)
+        print(f"⚠️  {unreadable} source(s) could not be read and were NOT audited.")
+        print("   These are unexamined, not clean — resolve them before trusting this run.")
+
     print("═" * 70)
     if args.fix:
         print(f"✅ Removed {total_removed} rule(s) across {len(report.document_audits)} source(s).")
         if any_secret:
             print("🔴 Live credentials removed — ROTATE them; deletion doesn’t un-leak them.")
         print("═" * 70)
-        return 1 if write_failed or editable_flagged_after_fix else 0
-    print(f"Found {total_flagged} flagged rule(s) across {len(report.document_audits)} source(s). "
+        return 1 if (write_failed or editable_flagged_after_fix or unreadable) else 0
+    print(f"Found {total_flagged} flagged rule(s), {len(review)} to review by hand, and "
+          f"{len(combined)} combined-exposure finding(s) across "
+          f"{len(report.document_audits)} source(s). "
           f"Re-run with --fix to remove editable findings, or use the UI: grantguard ui")
     print("═" * 70)
-    return 1 if total_flagged else 0   # non-zero = drift (handy for CI)
+    # Non-zero = drift (handy for CI). Review findings, combined findings, and
+    # unreadable sources all count: exiting 0 while any of them stands would
+    # tell a pipeline the machine is clean when it was never fully examined.
+    return 1 if (total_flagged or review or combined or unreadable) else 0
 
 
 if __name__ == "__main__":

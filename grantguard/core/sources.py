@@ -8,7 +8,7 @@ import os
 import platform
 from collections.abc import Iterable
 
-from . import detectors
+from . import claudepolicy, detectors, mcp
 from .agents import discover_agent_project_sources, discover_agent_user_sources
 from .types import (
     DiscoveryMethod, PermissionDocument, PermissionDocumentInfo, PermissionRule,
@@ -42,11 +42,31 @@ class SettingsPermissionDocument:
         try:
             with open(self.info.path) as f:
                 data = json.load(f)
-            allow = data.get("permissions", {}).get("allow", [])
+            permissions = data.get("permissions")
+            allow = permissions.get("allow", []) if isinstance(permissions, dict) else []
+            allow = allow if isinstance(allow, list) else []
         except (OSError, ValueError) as exc:
             return RuleReadResult(RuleReadStatus.ERROR_FILE_IO, (), str(exc))
-        rules = tuple(PermissionRule(r) for r in allow if isinstance(r, str))
-        return RuleReadResult(RuleReadStatus.OK, rules)
+        rules = [PermissionRule(r) for r in allow if isinstance(r, str)]
+        # Standing power granted by sibling keys, not by the allow array.
+        rules.extend(PermissionRule(r) for r in claudepolicy.policy_rules(data))
+        return RuleReadResult(RuleReadStatus.OK, tuple(rules))
+
+    def deny_rules(self) -> tuple[str, ...]:
+        """Protective denials, read so combined analysis can subtract them.
+
+        These are never classified, flagged, or removed — they are the user
+        defending themselves. They are read only to answer "does this denial
+        actually close off what it looks like it closes off?"
+        """
+        try:
+            with open(self.info.path) as f:
+                data = json.load(f)
+            permissions = data.get("permissions")
+            deny = permissions.get("deny", []) if isinstance(permissions, dict) else []
+        except (OSError, ValueError):
+            return ()
+        return tuple(r for r in deny if isinstance(r, str)) if isinstance(deny, list) else ()
 
     def remove_rules(self, rules: Iterable[PermissionRule]) -> RemovalResult:
         if not self.info.editable:
@@ -96,6 +116,9 @@ class ClaudeStatePermissionDocument:
         for proj in (data.get("projects") or {}).values():
             if isinstance(proj, dict):
                 collected += proj.get("allowedTools") or []
+        # MCP servers configured here are standing capabilities the agent
+        # holds on every run, so they are audited alongside the tool grants.
+        collected += mcp.claude_state_rules(data)
         seen, rules = set(), []
         for a in collected:
             if isinstance(a, str) and a not in seen:
@@ -106,6 +129,48 @@ class ClaudeStatePermissionDocument:
     def remove_rules(self, rules: Iterable[PermissionRule]) -> RemovalResult:
         return RemovalResult(RemovalStatus.READ_ONLY, 0, None, False,
                              "~/.claude.json is reported read-only")
+
+
+class ProjectMcpDocument:
+    """A project ``.mcp.json``. Read-only.
+
+    This file is normally committed, so it arrives with a checkout: cloning a
+    repository can hand the agent servers nobody on this machine approved. It
+    is surfaced rather than rewritten — the servers listed here are the
+    project's declared dependencies, and deleting one is a change to the
+    project, not the pruning of a grant this machine accumulated.
+    """
+
+    def __init__(self, info: PermissionDocumentInfo):
+        self.info = info
+
+    def read_rules(self) -> RuleReadResult:
+        try:
+            with open(self.info.path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError) as exc:
+            return RuleReadResult(RuleReadStatus.ERROR_FILE_IO, (), str(exc))
+        return RuleReadResult(
+            RuleReadStatus.OK,
+            tuple(PermissionRule(r) for r in mcp.project_file_rules(data)))
+
+    def remove_rules(self, rules: Iterable[PermissionRule]) -> RemovalResult:
+        return RemovalResult(RemovalStatus.READ_ONLY, 0, None, False,
+                             "project .mcp.json is reported read-only")
+
+
+def _project_mcp_doc(path: str, method: DiscoveryMethod) -> PermissionDocument:
+    return ProjectMcpDocument(PermissionDocumentInfo(
+        path=path, scope=PermissionScope.PROJECT, discovered_by=method,
+        label="Project (.mcp.json · read-only)", editable=False))
+
+
+def discover_project_mcp(root: str,
+                         method: DiscoveryMethod = DiscoveryMethod.EXPLICIT_INPUT
+                         ) -> tuple[PermissionDocument, ...]:
+    """The project's ``.mcp.json``, if it has one."""
+    path = os.path.join(root, ".mcp.json")
+    return (_project_mcp_doc(path, method),) if os.path.exists(path) else ()
 
 
 # ── Discovery ────────────────────────────────────────────────────────────────
@@ -164,6 +229,8 @@ def discover_precedence_chain(project_dir: str | None = None) -> tuple[Permissio
             label, editable = SCOPE_LABELS[scope]
             docs.append(_settings_doc(path, scope, DiscoveryMethod.PRECEDENCE_CHAIN,
                                       label, editable))
+    if root:
+        docs.extend(discover_project_mcp(root, DiscoveryMethod.PRECEDENCE_CHAIN))
     return tuple(docs)
 
 
@@ -205,6 +272,11 @@ def resolve_explicit_inputs(inputs: Iterable[str]) -> tuple[PermissionDocument, 
             cand = [os.path.join(claude, "settings.json"),
                     os.path.join(claude, "settings.local.json")]
             if os.path.basename(p) != ".claude":
+                for doc in discover_project_mcp(p):
+                    real = os.path.realpath(doc.info.path)
+                    if real not in seen:
+                        seen.add(real)
+                        docs.append(doc)
                 for doc in discover_agent_project_sources(p):
                     real = os.path.realpath(doc.info.path)
                     if real not in seen:

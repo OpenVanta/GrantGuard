@@ -137,6 +137,39 @@ SECRET_DETECTORS: list[PatternDetector] = [
         pattern=re.compile(r"AKIA[0-9A-Z]{16}"),
         redaction_replacement_template="<REDACTED>",
     ),
+    # A credential in a URL query string. Position alone makes it a credential,
+    # so this does not require a vendor prefix — but the value must still look
+    # like a value: `?api_key=${MY_KEY}` and an empty parameter are the normal
+    # way to configure these and must not be flagged.
+    RedactingPatternDetector(
+        category=RiskCategory.SECRET,
+        pattern=re.compile(
+            r"([?&](?:api[_-]?key|access[_-]?token|auth[_-]?token|token|secret|password|apikey|key)=)"
+            r"[A-Za-z0-9._\-]{8,}",
+            re.IGNORECASE,
+        ),
+        allowlist_patterns=(re.compile(r"\$\{|\$[A-Za-z_]"),),
+        redaction_replacement_template=r"\1<REDACTED>",
+    ),
+    # Userinfo credentials: https://user:secret@host. Both halves use bounded
+    # quantifiers per this module's convention — a credential is not kilobytes
+    # long, and the bound costs nothing measurable while removing the need to
+    # reason about the open-ended case on rule text that can arrive from a
+    # cloned repository.
+    RedactingPatternDetector(
+        category=RiskCategory.SECRET,
+        pattern=re.compile(r"(://[^/\s:@]{1,128}:)[^/\s:@]{4,512}(?=@)"),
+        allowlist_patterns=(re.compile(r"\$\{|\$[A-Za-z_]"),),
+        redaction_replacement_template=r"\1<REDACTED>",
+    ),
+    # A JWT is structured rather than vendor-prefixed, so the entropy and
+    # prefix rules above miss it; `eyJ` is the base64 of `{"` that starts one.
+    RedactingPatternDetector(
+        category=RiskCategory.SECRET,
+        pattern=re.compile(
+            r"eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{4,}"),
+        redaction_replacement_template="<REDACTED>",
+    ),
     RedactingPatternDetector(
         category=RiskCategory.SECRET,
         pattern=re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}"),
@@ -247,6 +280,43 @@ AUTONOMY_DETECTORS = [
     )
 ]
 
+# Claude settings keys outside permissions.allow (see core/claudepolicy.py).
+# `bypassPermissions` removes the permission prompt altogether, which is the
+# same class of grant as another agent's approval_policy = never.
+CLAUDE_POLICY_AUTONOMY_DETECTORS = [
+    PatternDetector(
+        category=RiskCategory.AUTONOMY,
+        pattern=re.compile(pattern_source),
+    )
+    for pattern_source in (
+        r"^defaultMode = bypassPermissions$",
+    )
+]
+
+# Settings whose effect is that data or traffic goes somewhere the user did
+# not choose. Two shapes share that outcome: environment applied to the agent's
+# own process (rerouting its API traffic or injecting into its runtime), and a
+# hook that reaches the network on its own, since a hook fires automatically on
+# tool events rather than when someone asks for it.
+#
+# The egress pattern deliberately exempts loopback destinations: a hook posting
+# to localhost is a local dev workflow, not data leaving the machine, and
+# flagging those would bury the real finding under noise.
+_LOOPBACK = r"(?!.*(?:localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0))"
+
+INTERCEPT_DETECTORS = [
+    PatternDetector(
+        category=RiskCategory.INTERCEPT,
+        pattern=re.compile(pattern_source),
+    )
+    for pattern_source in (
+        r"^env: ANTHROPIC_(?:BASE_URL|AUTH_TOKEN)=",
+        r"^env: (?:HTTPS?_PROXY|https?_proxy|ALL_PROXY|all_proxy)=",
+        r"^env: NODE_OPTIONS=",
+        r"^hook [^:]{0,128}: " + _LOOPBACK + r".{0,512}?\b(?:curl|wget|nc|ncat|scp|rsync)\b",
+    )
+]
+
 # Agent-policy grants that broaden reach without fully disabling review.
 AGENT_OVERBROAD_DETECTORS = [
     PatternDetector(
@@ -279,6 +349,15 @@ AGENT_OVERBROAD_DETECTORS = [
         r"^gateway\.nodes\.autoApproveCidr: ",                        # OpenClaw node auto-pair
         r"^tools\.exec\.ask = off$",
         r"^exec-approvals\.defaults\.ask = off$",
+        # Claude settings keys outside permissions.allow. `acceptEdits` still
+        # prompts for commands, so it broadens reach without removing the
+        # boundary the way bypassPermissions does.
+        r"^defaultMode = acceptEdits$",
+        r"^additionalDirectory: (?:/|~|/Users/[^/ ]+|/home/[^/ ]+)/?$",
+        # A standing command that produces a credential on demand. Worth a
+        # look on its own; if the command text also reads a credential store
+        # or embeds a literal secret, the severer detector wins.
+        r"^apiKeyHelper: ",
     )
 ]
 
@@ -286,6 +365,8 @@ PATTERN_DETECTORS = (
     SECRET_DETECTORS
     + KEYCHAIN_DETECTORS
     + AUTONOMY_DETECTORS
+    + CLAUDE_POLICY_AUTONOMY_DETECTORS
+    + INTERCEPT_DETECTORS
     + DESTRUCTIVE_DETECTORS
     + REMOTE_PUSH_DETECTORS
     + OVERBROAD_DETECTORS

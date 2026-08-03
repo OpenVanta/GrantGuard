@@ -158,13 +158,40 @@ flagged rules selected by the active tolerance. Managed settings and
 
 | Category | Verdict | Example |
 |---|---|---|
-| 🔑 Inline credential or API key | remove | `curl -H "Authorization: Bearer <token>" …` |
+| 🔑 Inline credential or API key | remove | `curl -H "Authorization: Bearer <token>" …`, a token in an MCP server's `env`, `args`, `headers`, or `url` |
 | 🗝️ Credential-store read | remove | `security find-generic-password *` (macOS), `secret-tool …` (Linux), `cmdkey` (Windows) |
-| 🤖 Approvals/review disabled | remove | `approval_policy = never` (Codex), `approvals.mode = off` (Hermes), `approvalMode = unrestricted` (Cursor), blanket `permission = allow` (OpenCode) |
+| 🤖 Approvals/review disabled | remove | `approval_policy = never` (Codex), `approvals.mode = off` (Hermes), `approvalMode = unrestricted` (Cursor), blanket `permission = allow` (OpenCode), `defaultMode: bypassPermissions` (Claude Code) |
+| 🕳️ Traffic rerouted / data sent out | remove | `ANTHROPIC_BASE_URL`, `HTTPS_PROXY` or `NODE_OPTIONS` in `env`; a hook that `curl`s a non-loopback host |
 | 💣 Destructive wildcards | remove | `git reset *`, `rm -rf …`, `pkill` |
 | 🚀 Unprompted remote push | remove | `git push *` |
 | 🌫️ Overly broad wildcards | review | `npm install *`, `gh api *` |
 | ✅ Scoped or read-only | keep | `Bash(npm run build)`, `Read(...)` |
+
+### Beyond the allow list
+
+Two kinds of finding don't fit the table above, because they aren't about a
+single entry in a list.
+
+**Settings that grant standing power.** `permissions.defaultMode`, `hooks`,
+`apiKeyHelper`, `env`, and `permissions.additionalDirectories` sit beside the
+allow list and grant as much as it does or more — a hook is a shell command the
+agent runs on its own, and an `env` entry can hold a live credential or point
+the agent's API traffic somewhere else. These are reported in a **review by
+hand** section and are never removed by `--fix`: deleting one changes what the
+agent does, unlike pruning an allow rule, which only makes it ask again.
+
+**Combined exposure.** Some risk only exists in aggregate. An agent that can
+reach private data, is steered by content it did not author, and can send data
+outward is exposed in a way that none of those grants is alone — reading a
+credential store is unremarkable, running `curl` is unremarkable, holding both
+is not. GrantGuard folds each agent's grants into one profile and reports that
+pairing, naming the specific grants providing each side.
+
+A denial removes an enabler, not a capability: `deny: Bash(curl:*)` does not
+mean data cannot leave while `wget`, `git push`, or a remote MCP server are
+still granted. A capability is only cleared when every grant providing it is
+denied — a check that one narrow denial could switch off would report a clean
+result on a machine that isn't.
 
 Use `--tolerance permissive` to treat the "review" category as safe and act only
 on the "remove" categories.
@@ -195,7 +222,8 @@ GrantGuard is scoped to local Claude Code permission allowlists. It reads settin
 | Home-local grants | `~/.claude/settings.local.json` | Yes, by default and when passed explicitly | Yes, but only selected `permissions.allow` entries after confirmation or `--fix` |
 | Project shared settings | `<repo>/.claude/settings.json` | Yes, when a target repo is passed explicitly or discovered with `--scan` / `--deep-scan` | Yes, but only selected `permissions.allow` entries after confirmation or `--fix` |
 | Project local settings | `<repo>/.claude/settings.local.json` | Yes, when a target repo is passed explicitly or discovered with `--scan` / `--deep-scan` | Yes, but only selected `permissions.allow` entries after confirmation or `--fix` |
-| Claude state file | `~/.claude.json` | Yes, by default and during broad `--deep-scan`; top-level `allowedTools` and `projects[*].allowedTools` are surfaced, and other state is ignored | No; GrantGuard reports this as read-only because the file also contains unrelated Claude Code state |
+| Claude state file | `~/.claude.json` | Yes, by default and during broad `--deep-scan`; top-level and per-project `allowedTools` and `mcpServers` are surfaced, along with the `enabledMcpjsonServers` / `disabledMcpjsonServers` trust lists; other state is ignored | No; GrantGuard reports this as read-only because the file also contains unrelated Claude Code state |
+| Project MCP servers | `<repo>/.mcp.json` | Yes, when a target repo is passed explicitly or resolved as the project root | No; this file is normally committed, so its servers are the project's declared dependencies rather than grants this machine accumulated |
 | File-based managed settings | macOS `/Library/Application Support/ClaudeCode/managed-settings.json`; Linux/WSL `/etc/claude-code/managed-settings.json`; Windows: GrantGuard currently checks `C:\ProgramData\ClaudeCode\managed-settings.json` | Yes, if the platform-specific file GrantGuard knows about exists | No; GrantGuard reports recognized managed settings as read-only |
 | File-based managed drop-ins | `managed-settings.d/*.json` beside `managed-settings.json` | No | No |
 | Server-managed settings | Delivered by the Claude.ai admin console, with no local JSON file to inspect | No | No |

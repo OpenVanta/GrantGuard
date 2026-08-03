@@ -18,6 +18,7 @@ const REASONS = {
   SECRET: "Inline credentials",
   KEYCHAIN: "Credential-store access",
   AUTONOMY: "Approvals disabled",
+  INTERCEPT: "Traffic rerouted / data sent out",
   DESTRUCTIVE: "Destructive wildcards",
   REMOTE_PUSH: "Remote push",
   OVERBROAD: "Overly broad wildcards",
@@ -37,6 +38,9 @@ const REASON_SVG = {
   AUTONOMY: svgIcon(
     `<path d="M7 7h10a2 2 0 0 1 2 2v1l1 1v3l-1 1v3a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-3l-1 -1v-3l1 -1v-1a2 2 0 0 1 2 -2z"/><path d="M10 16h4"/><circle cx="8.5" cy="11.5" r=".5" fill="currentColor"/><circle cx="15.5" cy="11.5" r=".5" fill="currentColor"/><path d="M9 7l-1 -4"/><path d="M15 7l1 -4"/>`,
   ),
+  INTERCEPT: svgIcon(
+    `<path d="M13 5h6a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-6"/><path d="M3 12h11"/><path d="M10 8l4 4l-4 4"/>`,
+  ),
   DESTRUCTIVE: svgIcon(
     `<circle cx="10.5" cy="14" r="7"/><path d="M15.8 8.7c1.5 -1.5 2.6 -2.6 3.6 -3.6"/><path d="M19 4.1l.7 1.2M21.6 4.2l-1.2 .7M21.4 6.7l-1.2 -.4"/>`,
   ),
@@ -47,7 +51,7 @@ const REASON_SVG = {
     `<path d="M12 4v16"/><path d="M4.93 7.5l14.14 9"/><path d="M19.07 7.5l-14.14 9"/>`,
   ),
 };
-const REASON_ORDER = ["SECRET", "KEYCHAIN", "AUTONOMY", "DESTRUCTIVE", "REMOTE_PUSH", "OVERBROAD", "SAFE"];
+const REASON_ORDER = ["SECRET", "KEYCHAIN", "AUTONOMY", "INTERCEPT", "DESTRUCTIVE", "REMOTE_PUSH", "OVERBROAD", "SAFE"];
 const TIER_LABEL = { TOSS: "Flagged to remove", SIDEYE: "To review", VIP: "Safe to keep" };
 // Pre-parsed; cloneNode(true) per use so the same node isn't inserted twice.
 const CHEVRON_EL = svgEl(svgIcon(`<path d="M9 6l6 6l-6 6"/>`));

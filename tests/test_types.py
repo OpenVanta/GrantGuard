@@ -27,8 +27,9 @@ class TestVocabulary(unittest.TestCase):
         self.assertEqual(
             list(types.RISK_CATEGORY_ORDER),
             [RiskCategory.SECRET, RiskCategory.KEYCHAIN, RiskCategory.AUTONOMY,
-             RiskCategory.DESTRUCTIVE, RiskCategory.REMOTE_PUSH,
-             RiskCategory.OVERBROAD, RiskCategory.SAFE],
+             RiskCategory.INTERCEPT, RiskCategory.DESTRUCTIVE,
+             RiskCategory.REMOTE_PUSH, RiskCategory.OVERBROAD,
+             RiskCategory.SAFE],
         )
         for cat in RiskCategory:
             info = types.RISK_CATEGORY_INFO[cat]

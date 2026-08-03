@@ -8,6 +8,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Combined-exposure analysis.** Every check until now judged one rule at a
+  time, which cannot answer what an agent adds up to. GrantGuard now folds an
+  agent's grants into one capability profile and reports when it can reach
+  private data *and* send data off the machine — the pairing that turns text
+  somebody else wrote into your credentials leaving the box. Each capability
+  tracks the individual grants providing it, so denying one command does not
+  clear a capability other grants still supply; a capability closes only when
+  every enabler present is denied. `permissions.deny` is now read for this
+  subtraction, and is still never classified, flagged, or removed. Agents whose
+  scope layering is established are folded into one profile; others are
+  reported per file rather than guessing at a merge. New
+  `grantguard/core/capability.py`.
+- **MCP servers are audited.** An MCP server is a capability the agent holds on
+  every run, and its credentials sit in plain text in files that are often
+  committed. GrantGuard now discovers them from a project `.mcp.json` and from
+  `~/.claude.json` (top level and per project), including the standing
+  enable/disable trust lists, and scans each definition's `env`, `args`,
+  `headers`, and `url` — query strings and userinfo included. New secret
+  patterns cover URL-embedded credentials and JWTs. Detection keys on the shape
+  of the value, never the name of the key holding it, so `"${MY_KEY}"` and
+  omitted values stay quiet. New `grantguard/core/mcp.py`.
+- **Claude settings outside `permissions.allow` are audited.** `defaultMode`
+  (`bypassPermissions` / `acceptEdits`), `hooks`, `apiKeyHelper`, `env`, and
+  `permissions.additionalDirectories` grant standing power that no allow rule
+  mentions, and were previously unread. They flow through the existing
+  detectors, so a hook that reads a credential store or an `env` entry holding
+  a literal token is caught by the patterns that already recognize those
+  shapes. New `grantguard/core/claudepolicy.py`.
+- New `INTERCEPT` risk category for settings that reroute the agent's traffic
+  or move data off-box unprompted (`ANTHROPIC_BASE_URL`, proxy and
+  `NODE_OPTIONS` overrides, and hooks that reach a non-loopback host).
+
+### Changed
+- Findings that name a *setting* rather than a list entry are reported in their
+  own "review by hand" section and are excluded from bulk removal: deleting a
+  hook or an `env` entry changes what the agent does, unlike pruning an
+  accumulated allow rule, which only makes it ask again. `audit --fix` leaves
+  them untouched.
+- `audit` exits non-zero when there are review or combined-exposure findings,
+  not only flagged rules — a check that reports something must not tell a CI
+  pipeline the machine is clean.
+
+### Added
 - Three more agents added to the multi-agent audit: **GitHub Copilot** (CLI
   `~/.copilot/permissions-config.json` saved tool approvals — editable — plus
   read-only `settings.json` allowed URLs, `config.json` trusted folders, MCP
