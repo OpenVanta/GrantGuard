@@ -155,3 +155,34 @@ class TestCliAudit(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestUnreadableSourcesAreNotClean(unittest.TestCase):
+    """A source that could not be read must never report as a clean audit."""
+
+    def _run(self, body):
+        import argparse
+        import io
+        import contextlib
+        from grantguard.cli import add_audit_args, run_args
+        directory = tempfile.mkdtemp()
+        claude = os.path.join(directory, ".claude")
+        os.makedirs(claude)
+        with open(os.path.join(claude, "settings.json"), "w", encoding="utf-8") as fh:
+            fh.write(body)
+        parser = add_audit_args(argparse.ArgumentParser())
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = run_args(parser.parse_args([directory]))
+        return code, out.getvalue()
+
+    def test_unparsable_settings_file_exits_non_zero_and_says_so(self):
+        code, output = self._run("{ this is not json")
+        self.assertEqual(code, 1, "an unexamined source must not exit 0")
+        self.assertIn("could not be read", output)
+        self.assertIn("not clean", output)
+
+    def test_a_genuinely_clean_source_still_exits_zero(self):
+        code, output = self._run('{"permissions": {"allow": ["Bash(npm run build)"]}}')
+        self.assertEqual(code, 0)
+        self.assertNotIn("could not be read", output)

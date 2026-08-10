@@ -1063,3 +1063,212 @@ gg-nav::-webkit-scrollbar-thumb:hover {
   font-size: var(--text-xs);
   margin: var(--space-2) 0 0;
 }
+
+/* ── agent-grouped nested view (Sources sidebar + All rules) ─────────────── */
+.nav-section-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.nav-section-row > span:first-child {
+  flex: 1;
+}
+.nest-cap {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 400;
+  font-size: 10px;
+  color: var(--ink-3);
+}
+.nest-toggle {
+  position: relative;
+  width: 26px;
+  height: 15px;
+  flex: none;
+  border: 1px solid var(--control-border);
+  border-radius: 999px;
+  background: var(--bg);
+  cursor: pointer;
+  padding: 0;
+  transition:
+    background 0.12s,
+    border-color 0.12s;
+}
+.nest-toggle.on {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.nest-knob {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--ink-3);
+  transition:
+    transform 0.12s,
+    background 0.12s;
+}
+.nest-toggle.on .nest-knob {
+  transform: translateX(11px);
+  background: var(--on-accent);
+}
+
+.tw-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 5px var(--space-5);
+  border-left: 2px solid transparent;
+  user-select: none;
+  min-width: 0;
+}
+.tw-row.click {
+  cursor: pointer;
+}
+.tw-row:hover {
+  background: var(--hover);
+}
+.tw-row.active {
+  background: var(--sel);
+  border-left-color: var(--link);
+}
+.tw-row.active .tw-label {
+  font-weight: 600;
+  color: var(--ink);
+}
+.tw-row.lvl-0 {
+  padding-left: var(--space-5);
+}
+.tw-row.lvl-1 {
+  padding-left: calc(var(--space-5) + 14px);
+}
+.tw-row.lvl-2 {
+  padding-left: calc(var(--space-5) + 28px);
+}
+.tw-row.lvl-3 {
+  padding-left: calc(var(--space-5) + 42px);
+}
+
+.tw-caret {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-3);
+  transition: transform 0.1s;
+  cursor: pointer;
+}
+.tw-caret svg {
+  width: 12px;
+  height: 12px;
+}
+.tw-caret.open {
+  transform: rotate(90deg);
+}
+.tw-caret.empty {
+  visibility: hidden;
+}
+
+.tw-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tw-label small {
+  display: block;
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+  font-weight: 400;
+}
+.tw-count {
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+.tw-agent-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 2px;
+  background: var(--ink-3);
+}
+.tw-agent-dot.warn {
+  background: var(--orange);
+}
+.tw-cat-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 1px;
+}
+
+.tw-select {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  margin: 0;
+  cursor: pointer;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+.tw-select:checked,
+.tw-select:indeterminate {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.tw-select:checked::after {
+  content: "✓";
+  display: block;
+  color: var(--on-accent);
+  font-size: 9px;
+  font-weight: 700;
+  text-align: center;
+  line-height: 13px;
+}
+.tw-select:indeterminate::after {
+  content: "–";
+  display: block;
+  color: var(--on-accent);
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+  line-height: 11px;
+}
+.tw-select:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* the tree in the All-rules card: group rows shaded, leaves indented deeper */
+.rows .tw-row {
+  border-bottom: 1px solid var(--sep);
+  padding-top: var(--space-2);
+  padding-bottom: var(--space-2);
+  background: var(--sidebar);
+}
+.rows .tw-row.lvl-0 {
+  padding-left: var(--space-6);
+  font-weight: 600;
+}
+.rows .tw-row.lvl-1 {
+  padding-left: calc(var(--space-6) + 16px);
+}
+.rows .tw-row.lvl-2 {
+  padding-left: calc(var(--space-6) + 32px);
+}
+.rows .tw-row.lvl-3 {
+  padding-left: calc(var(--space-6) + 48px);
+}
+.row.tw-leaf {
+  padding-left: calc(var(--space-6) + 64px);
+}

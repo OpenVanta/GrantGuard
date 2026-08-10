@@ -137,6 +137,55 @@ SECRET_DETECTORS: list[PatternDetector] = [
         pattern=re.compile(r"AKIA[0-9A-Z]{16}"),
         redaction_replacement_template="<REDACTED>",
     ),
+    # A credential in a URL query string. Position alone makes it a credential,
+    # so this does not require a vendor prefix — but the value must still look
+    # like a value: `?api_key=${MY_KEY}` and an empty parameter are the normal
+    # way to configure these and must not be flagged.
+    RedactingPatternDetector(
+        category=RiskCategory.SECRET,
+        pattern=re.compile(
+            r"([?&](?:api[_-]?key|access[_-]?token|auth[_-]?token|token|secret|password"
+            r"|passwd|pwd|apikey|key|sig|signature|auth|session|credential|pat)=)"
+            r"[A-Za-z0-9._\-]{8,}",
+            re.IGNORECASE,
+        ),
+        allowlist_patterns=(re.compile(r"\$\{|\$[A-Za-z_]"),),
+        redaction_replacement_template=r"\1<REDACTED>",
+    ),
+    # Userinfo credentials: https://user:secret@host. Both halves use bounded
+    # quantifiers per this module's convention — a credential is not kilobytes
+    # long, and the bound costs nothing measurable while removing the need to
+    # reason about the open-ended case on rule text that can arrive from a
+    # cloned repository.
+    RedactingPatternDetector(
+        category=RiskCategory.SECRET,
+        pattern=re.compile(r"(://[^/\s:@]{1,128}:)[^/\s:@]{4,512}(?=@)"),
+        allowlist_patterns=(re.compile(r"\$\{|\$[A-Za-z_]"),),
+        redaction_replacement_template=r"\1<REDACTED>",
+    ),
+    # A credential passed as a request header, either as an MCP `headers` entry
+    # or inline in a command's `-H` argument. The header name carries the cue
+    # (`X-Api-Key`, `X-Auth-Token`), which the `Bearer` pattern above does not
+    # cover because the scheme word is absent.
+    RedactingPatternDetector(
+        category=RiskCategory.SECRET,
+        pattern=re.compile(
+            r"((?:-H\s+)?[\"']?[\w-]{0,32}(?:api[_-]?key|auth|token|secret|key)"
+            r"[\w-]{0,32}\s*:\s*)[A-Za-z0-9._\-+/]{12,}",
+            re.IGNORECASE,
+        ),
+        allowlist_patterns=(re.compile(r"\$\{|\$[A-Za-z_]"),
+                            re.compile(r"\b__TRACKED_VAR__\b")),
+        redaction_replacement_template=r"\1<REDACTED>",
+    ),
+    # A JWT is structured rather than vendor-prefixed, so the entropy and
+    # prefix rules above miss it; `eyJ` is the base64 of `{"` that starts one.
+    RedactingPatternDetector(
+        category=RiskCategory.SECRET,
+        pattern=re.compile(
+            r"eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{4,}"),
+        redaction_replacement_template="<REDACTED>",
+    ),
     RedactingPatternDetector(
         category=RiskCategory.SECRET,
         pattern=re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}"),
@@ -213,12 +262,131 @@ OVERBROAD_DETECTORS = [
     )
 ]
 
+# Agent-policy grants that disable approval/review entirely. These match the
+# flattened rule strings the per-agent sources emit (see core/agents/), so the
+# patterns are anchored to those exact shapes rather than free-form commands.
+AUTONOMY_DETECTORS = [
+    PatternDetector(
+        category=RiskCategory.AUTONOMY,
+        pattern=re.compile(pattern_source),
+    )
+    for pattern_source in (
+        r"^(?:profile\.[\w.-]{1,64}: )?approval_policy = never$",       # Codex
+        r"^(?:profile\.[\w.-]{1,64}: )?sandbox_mode = danger-full-access$",
+        r"^approvals\.mode = off$",                                     # Hermes
+        r"^approvals\.cron_mode = approve$",
+        r"^delegation\.subagent_auto_approve = true$",
+        r"^env: HERMES_YOLO_MODE=1$",
+        r"^env: [A-Z_]*ALLOW_ALL_USERS=true$",
+        r"^approvalMode = unrestricted$",                               # Cursor
+        r"^defaultProjectTrust = always$",                              # Pi
+        r"^trust: (?:/|/Users/[^/ ]+|/home/[^/ ]+) = true$",            # Pi blanket trust
+        r"^(?:agent\.[\w.-]{1,64}\.)?permission = allow$",              # OpenCode blanket
+        r"^(?:agent\.[\w.-]{1,64}\.)?permission\.(?:bash|edit) = allow$",
+        r"^autoExecutionPolicy = CASCADE_COMMANDS_AUTO_EXECUTION_EAGER$",  # Antigravity turbo
+        r"^artifactReviewMode = TURBO$",
+        r"^chat\.tools\.global\.autoApprove = true$",                   # Copilot VS Code blanket
+        r"^autoExecutionPolicy = turbo$",                              # Windsurf turbo
+        r"^tools\.exec\.security = full$",                             # OpenClaw unrestricted shell
+        r"^tools\.exec\.mode = full$",
+        r"^tools\.elevated\.enabled = true",                          # OpenClaw elevated exec
+        r"^gateway\.auth\.mode = none$",                              # OpenClaw open gateway
+        r"^channel [\w.-]{1,64}\.(?:dm|group)Policy = open$",         # OpenClaw open admission
+        r"^exec-approvals\.defaults\.security = full$",
+    )
+]
+
+# Claude settings keys outside permissions.allow (see core/claudepolicy.py).
+# `bypassPermissions` removes the permission prompt altogether, which is the
+# same class of grant as another agent's approval_policy = never.
+CLAUDE_POLICY_AUTONOMY_DETECTORS = [
+    PatternDetector(
+        category=RiskCategory.AUTONOMY,
+        pattern=re.compile(pattern_source),
+    )
+    for pattern_source in (
+        r"^defaultMode = bypassPermissions$",
+    )
+]
+
+# Settings whose effect is that data or traffic goes somewhere the user did
+# not choose. Two shapes share that outcome: environment applied to the agent's
+# own process (rerouting its API traffic or injecting into its runtime), and a
+# hook that reaches the network on its own, since a hook fires automatically on
+# tool events rather than when someone asks for it.
+#
+# The egress pattern deliberately exempts loopback destinations: a hook posting
+# to localhost is a local dev workflow, not data leaving the machine, and
+# flagging those would bury the real finding under noise.
+_LOOPBACK = r"(?!.*(?:localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0))"
+
+INTERCEPT_DETECTORS = [
+    PatternDetector(
+        category=RiskCategory.INTERCEPT,
+        pattern=re.compile(pattern_source),
+    )
+    for pattern_source in (
+        r"^env: ANTHROPIC_(?:BASE_URL|AUTH_TOKEN)=",
+        r"^env: (?:HTTPS?_PROXY|https?_proxy|ALL_PROXY|all_proxy)=",
+        r"^env: NODE_OPTIONS=",
+        r"^hook [^:]{0,128}: " + _LOOPBACK + r".{0,512}?\b(?:curl|wget|nc|ncat|scp|rsync)\b",
+    )
+]
+
+# Agent-policy grants that broaden reach without fully disabling review.
+AGENT_OVERBROAD_DETECTORS = [
+    PatternDetector(
+        category=RiskCategory.OVERBROAD,
+        pattern=re.compile(pattern_source),
+    )
+    for pattern_source in (
+        r"^autoExecutionPolicy = CASCADE_COMMANDS_AUTO_EXECUTION_(?:AUTO|PROCEED_IN_SANDBOX)$",
+        r"^internetAccessPolicy = ALLOW$",
+        r"^(?:fileAccessPolicy|internetPolicy) = ALLOW$",
+        r"^sandbox(?:AllowNetwork = true|\.networkAccess = allow_all)$",
+        r"^(?:profile\.[\w.-]{1,64}: )?sandbox_workspace_write\.network_access = true$",
+        r"^writable_root: (?:/|/Users/[^/ ]+|/home/[^/ ]+)$",
+        r"^(?:agent\.[\w.-]{1,64}\.)?permission\.webfetch = allow$",
+        r"^Shell\(\*{1,2}\)$|^Shell: \*{1,2}$",
+        r"^Mcp(?:\(\*(?::\*)?\)|: \*)$",
+        r"^WebFetch\(\*\)$",
+        r"^execpolicy allow: \[\s*\"(?:bash|sh|zsh|curl|wget|python3?|node)\"\s*\]$",
+        r"^shellCommandPrefix = ",
+        r"^allowedUrl: \*$",                                          # Copilot URL wildcard
+        r"^trustedFolder: (?:/|/Users/[^/ ]+|/home/[^/ ]+)$",         # Copilot blanket trust
+        r"^tool-approval \[[^\]]*\]: (?:write|read)$",                # Copilot blanket write/read
+        r"^tool-approval \[[^\]]*\]: command \S+:\*$",                # Copilot command-family wildcard
+        r"^allowed-directory \[[^\]]*\]: (?:/|/Users/[^/ ]+|/home/[^/ ]+)$",  # Copilot blanket dir
+        r"^exec-approval \[[^\]]*\]: (?:/bin/)?(?:bash|sh|zsh|python3?|node|curl|wget)\b",  # OpenClaw shell allowlist
+        r"^terminal\.(?:autoApprove|allowList): (?:bash|sh|zsh|/bin/(?:ba)?sh|npx|node|python3?|curl|wget)\b",
+        r"^cascadeAllow: (?:bash|sh|zsh|npx|node|python3?|curl|wget|scp)\b",  # Windsurf broad allow
+        r"^tools\.allow: (?:exec|bash|shell|group:runtime)$",         # OpenClaw broad tool grant
+        r"^tools\.fs\.workspaceOnly = false$",                        # OpenClaw unrestricted FS
+        r"^gateway\.nodes\.autoApproveCidr: ",                        # OpenClaw node auto-pair
+        r"^tools\.exec\.ask = off$",
+        r"^exec-approvals\.defaults\.ask = off$",
+        # Claude settings keys outside permissions.allow. `acceptEdits` still
+        # prompts for commands, so it broadens reach without removing the
+        # boundary the way bypassPermissions does.
+        r"^defaultMode = acceptEdits$",
+        r"^additionalDirectory: (?:/|~|/Users/[^/ ]+|/home/[^/ ]+)/?$",
+        # A standing command that produces a credential on demand. Worth a
+        # look on its own; if the command text also reads a credential store
+        # or embeds a literal secret, the severer detector wins.
+        r"^apiKeyHelper: ",
+    )
+]
+
 PATTERN_DETECTORS = (
     SECRET_DETECTORS
     + KEYCHAIN_DETECTORS
+    + AUTONOMY_DETECTORS
+    + CLAUDE_POLICY_AUTONOMY_DETECTORS
+    + INTERCEPT_DETECTORS
     + DESTRUCTIVE_DETECTORS
     + REMOTE_PUSH_DETECTORS
     + OVERBROAD_DETECTORS
+    + AGENT_OVERBROAD_DETECTORS
 )
 
 def apply_detectors(rule_text: str) -> DetectorResult:

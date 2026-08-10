@@ -14,6 +14,8 @@ class RiskCategory(Enum):
     """What classification detected for a rule."""
     SECRET = "SECRET"
     KEYCHAIN = "KEYCHAIN"
+    AUTONOMY = "AUTONOMY"
+    INTERCEPT = "INTERCEPT"
     DESTRUCTIVE = "DESTRUCTIVE"
     REMOTE_PUSH = "REMOTE_PUSH"
     OVERBROAD = "OVERBROAD"
@@ -38,6 +40,8 @@ class RiskCategoryInfo:
 RISK_CATEGORY_INFO: Mapping[RiskCategory, RiskCategoryInfo] = {
     RiskCategory.SECRET:      RiskCategoryInfo(RiskCategory.SECRET,      "Inline credential / API key in plaintext",     "🔑"),
     RiskCategory.KEYCHAIN:    RiskCategoryInfo(RiskCategory.KEYCHAIN,    "Reads OS credential store without a prompt",    "🗝️"),
+    RiskCategory.AUTONOMY:    RiskCategoryInfo(RiskCategory.AUTONOMY,    "Disables approval/review — unrestricted autonomy", "🤖"),
+    RiskCategory.INTERCEPT:   RiskCategoryInfo(RiskCategory.INTERCEPT,   "Reroutes the agent's traffic or moves data off-box unprompted", "🕳️"),
     RiskCategory.DESTRUCTIVE: RiskCategoryInfo(RiskCategory.DESTRUCTIVE, "Destructive / irreversible wildcard",          "💣"),
     RiskCategory.REMOTE_PUSH: RiskCategoryInfo(RiskCategory.REMOTE_PUSH, "Pushes code to a remote with no prompt",       "🚀"),
     RiskCategory.OVERBROAD:   RiskCategoryInfo(RiskCategory.OVERBROAD,   "Overly broad wildcard (whole command family)", "🌫️"),
@@ -45,8 +49,9 @@ RISK_CATEGORY_INFO: Mapping[RiskCategory, RiskCategoryInfo] = {
 }
 
 RISK_CATEGORY_ORDER: tuple[RiskCategory, ...] = (
-    RiskCategory.SECRET, RiskCategory.KEYCHAIN, RiskCategory.DESTRUCTIVE,
-    RiskCategory.REMOTE_PUSH, RiskCategory.OVERBROAD, RiskCategory.SAFE,
+    RiskCategory.SECRET, RiskCategory.KEYCHAIN, RiskCategory.AUTONOMY,
+    RiskCategory.INTERCEPT, RiskCategory.DESTRUCTIVE, RiskCategory.REMOTE_PUSH,
+    RiskCategory.OVERBROAD, RiskCategory.SAFE,
 )
 
 
@@ -103,6 +108,9 @@ class PermissionDocumentInfo:
     discovered_by: DiscoveryMethod
     label: str
     editable: bool
+    # Which AI coding agent this document belongs to. Claude Code sources keep
+    # the default; per-agent sources are tagged by the discovery aggregator.
+    agent: str = "Claude Code"
 
 
 class RuleReadStatus(Enum):

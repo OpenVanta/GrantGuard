@@ -17,6 +17,8 @@ const TIER = {
 const REASONS = {
   SECRET: "Inline credentials",
   KEYCHAIN: "Credential-store access",
+  AUTONOMY: "Approvals disabled",
+  INTERCEPT: "Traffic rerouted / data sent out",
   DESTRUCTIVE: "Destructive wildcards",
   REMOTE_PUSH: "Remote push",
   OVERBROAD: "Overly broad wildcards",
@@ -33,6 +35,12 @@ const REASON_SVG = {
   KEYCHAIN: svgIcon(
     `<path d="M16.555 3.843l3.602 3.602a2.877 2.877 0 0 1 0 4.069l-2.643 2.643a2.877 2.877 0 0 1 -4.069 0l-.301 -.301l-6.558 6.558a2 2 0 0 1 -1.239 .578l-.175 .008h-1.171a1 1 0 0 1 -.993 -.883l-.007 -.117v-1.171a2 2 0 0 1 .467 -1.284l.119 -.13l.13 -.119l6.558 -6.558l-.301 -.301a2.877 2.877 0 0 1 0 -4.069l2.643 -2.643a2.877 2.877 0 0 1 4.069 0z"/><path d="M15 9h.01"/>`,
   ),
+  AUTONOMY: svgIcon(
+    `<path d="M7 7h10a2 2 0 0 1 2 2v1l1 1v3l-1 1v3a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-3l-1 -1v-3l1 -1v-1a2 2 0 0 1 2 -2z"/><path d="M10 16h4"/><circle cx="8.5" cy="11.5" r=".5" fill="currentColor"/><circle cx="15.5" cy="11.5" r=".5" fill="currentColor"/><path d="M9 7l-1 -4"/><path d="M15 7l1 -4"/>`,
+  ),
+  INTERCEPT: svgIcon(
+    `<path d="M13 5h6a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-6"/><path d="M3 12h11"/><path d="M10 8l4 4l-4 4"/>`,
+  ),
   DESTRUCTIVE: svgIcon(
     `<circle cx="10.5" cy="14" r="7"/><path d="M15.8 8.7c1.5 -1.5 2.6 -2.6 3.6 -3.6"/><path d="M19 4.1l.7 1.2M21.6 4.2l-1.2 .7M21.4 6.7l-1.2 -.4"/>`,
   ),
@@ -43,7 +51,7 @@ const REASON_SVG = {
     `<path d="M12 4v16"/><path d="M4.93 7.5l14.14 9"/><path d="M19.07 7.5l-14.14 9"/>`,
   ),
 };
-const REASON_ORDER = ["SECRET", "KEYCHAIN", "DESTRUCTIVE", "REMOTE_PUSH", "OVERBROAD", "SAFE"];
+const REASON_ORDER = ["SECRET", "KEYCHAIN", "AUTONOMY", "INTERCEPT", "DESTRUCTIVE", "REMOTE_PUSH", "OVERBROAD", "SAFE"];
 const TIER_LABEL = { TOSS: "Flagged to remove", SIDEYE: "To review", VIP: "Safe to keep" };
 // Pre-parsed; cloneNode(true) per use so the same node isn't inserted twice.
 const CHEVRON_EL = svgEl(svgIcon(`<path d="M9 6l6 6l-6 6"/>`));
@@ -55,12 +63,31 @@ const LINKEDIN_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24
 const REPO_URL = "https://github.com/VantaInc/grantguard";
 
 // ── Global state ─────────────────────────────────────────────────────────────
+// Nested-view preference persists across sessions; default on so the
+// agent-grouped tree is the first thing a returning user sees.
+function loadNested() {
+  try {
+    return localStorage.getItem("gg-nested") !== "0";
+  } catch {
+    return true;
+  }
+}
+function saveNested(on) {
+  try {
+    localStorage.setItem("gg-nested", on ? "1" : "0");
+  } catch {
+    /* private mode / storage disabled — preference is just not persisted */
+  }
+}
+
 const state = {
   data: null,
   view: "overview", // "overview" | "detail"
   activeIdx: "all",
   filter: { kind: "all", value: null },
   selected: new Set(), // composite keys: `${sourceIdx} ${rule}`
+  nested: loadNested(), // group Sources + All rules by agent when true
+  expanded: new Set(), // expand keys (agent/folder/file) currently open in the tree
   // Session narrative for the share reward: how many were flagged at first scan,
   // and how many the user has since removed (one held a live credential).
   session: { found: null, removed: 0, secretRemoved: false },
@@ -132,8 +159,140 @@ const countTier = (items, t) => items.filter((i) => i.tier === t).length;
 function shareCaption({ found, removed }) {
   const n = found || 0;
   return removed > 0
-    ? `I used @vanta's GrantGuard to audit my Claude Code permissions — found ${n} risky "always allow" grant${n === 1 ? "" : "s"} and removed ${removed}, keeping my AI agent's access scoped and safe.`
-    : `I used @vanta's GrantGuard to audit my Claude Code permissions and found no risky standing grants — my agent's access is scoped and safe.`;
+    ? `I used @vanta's GrantGuard to audit my AI coding agents' permissions — found ${n} risky "always allow" grant${n === 1 ? "" : "s"} and removed ${removed}, keeping my agents' access scoped and safe.`
+    : `I used @vanta's GrantGuard to audit my AI coding agents' permissions and found no risky standing grants — my agents' access is scoped and safe.`;
+}
+
+// ── Agent-grouped tree (Sources + All rules nested view) ──────────────────────
+// Expand-state keys. \x1f (unit separator) can't appear in an agent name or a
+// path, so these compose unambiguously.
+const US = "\x1f";
+const agentKey = (agent) => "A" + US + agent;
+const folderKey = (agent, folder) => "F" + US + agent + US + folder;
+const fileKey = (agent, folder, path) => "L" + US + agent + US + folder + US + path;
+
+// Claude Code sorts first, then agents alphabetically.
+function agentCmp(a, b) {
+  if (a === b) return 0;
+  if (a === "Claude Code") return -1;
+  if (b === "Claude Code") return 1;
+  return a < b ? -1 : 1;
+}
+const sourceAgent = (s) => s.agent || "Claude Code";
+const flaggedIn = (items) => items.filter((i) => i.recommend_remove).length;
+
+// Group sources into Agent → Folder → File for the Sources sidebar. Each file
+// carries the reason categories present (from its items) as its leaf level.
+function sourceTree(data) {
+  const byAgent = new Map();
+  data.sources.forEach((s, si) => {
+    const agent = sourceAgent(s);
+    const folder = shortFolder(s.path, data.home);
+    if (!byAgent.has(agent)) byAgent.set(agent, new Map());
+    const folders = byAgent.get(agent);
+    if (!folders.has(folder)) folders.set(folder, []);
+    const cats = REASON_ORDER.map((r) => ({
+      reason: r,
+      n: s.items.filter((i) => i.reason === r).length,
+    })).filter((c) => c.n > 0);
+    folders.get(folder).push({ si, src: s, cats });
+  });
+  return [...byAgent.keys()].sort(agentCmp).map((agent) => {
+    const folders = [...byAgent.get(agent).entries()]
+      .sort((a, b) => (a[0] < b[0] ? -1 : 1))
+      .map(([folder, files]) => ({ folder, files }));
+    const files = folders.flatMap((f) => f.files);
+    return {
+      agent,
+      folders,
+      total: files.reduce((n, f) => n + f.src.total, 0),
+      flagged: files.reduce((n, f) => n + flaggedIn(f.src.items), 0),
+    };
+  });
+}
+
+// Group a flat list of rule items into Agent → Folder → File → Category → rules
+// for the nested All-rules view. Items carry _src and _sidx.
+function itemTree(items, home) {
+  const byAgent = new Map();
+  for (const it of items) {
+    const agent = sourceAgent(it._src);
+    const folder = shortFolder(it._src.path, home);
+    if (!byAgent.has(agent)) byAgent.set(agent, new Map());
+    const folders = byAgent.get(agent);
+    if (!folders.has(folder)) folders.set(folder, new Map());
+    const filesMap = folders.get(folder);
+    if (!filesMap.has(it._src.path))
+      filesMap.set(it._src.path, { src: it._src, sidx: it._sidx, byCat: new Map() });
+    const file = filesMap.get(it._src.path);
+    if (!file.byCat.has(it.reason)) file.byCat.set(it.reason, []);
+    file.byCat.get(it.reason).push(it);
+  }
+  return [...byAgent.keys()].sort(agentCmp).map((agent) => ({
+    agent,
+    folders: [...byAgent.get(agent).entries()]
+      .sort((a, b) => (a[0] < b[0] ? -1 : 1))
+      .map(([folder, filesMap]) => ({
+        folder,
+        files: [...filesMap.values()].map((f) => ({
+          ...f,
+          cats: REASON_ORDER.filter((r) => f.byCat.has(r)).map((r) => ({
+            reason: r,
+            items: f.byCat.get(r),
+          })),
+        })),
+      })),
+  }));
+}
+
+// Auto-expand agents/folders/files that hold a flagged grant so problems are
+// visible on load; if nothing is flagged, open the first agent so the tree
+// isn't a wall of collapsed rows.
+function seedExpanded(data) {
+  const set = new Set();
+  for (const s of data.sources) {
+    if (!s.items.some((i) => i.recommend_remove)) continue;
+    const agent = sourceAgent(s);
+    const folder = shortFolder(s.path, data.home);
+    set.add(agentKey(agent));
+    set.add(folderKey(agent, folder));
+    set.add(fileKey(agent, folder, s.path));
+  }
+  if (!set.size && data.sources.length)
+    set.add(agentKey(sourceAgent(data.sources[0])));
+  return set;
+}
+
+// One row in the tree: a caret (when expandable), a label, an optional count.
+// `onCaret` toggles expansion; `onClick` (optional) is the row's primary action.
+function treeRow({ level, expandable, expanded, lead, label, sub, count, active, onCaret, onClick, selectBox }) {
+  const caret = expandable
+    ? h("span", { class: "tw-caret" + (expanded ? " open" : ""), "aria-hidden": "true" }, [
+        CHEVRON_EL.cloneNode(true),
+      ])
+    : h("span", { class: "tw-caret empty" });
+  if (expandable && onCaret) {
+    caret.onclick = (e) => {
+      e.stopPropagation();
+      onCaret();
+    };
+  }
+  const labelEl = h("span", { class: "tw-label" }, [label, sub ? h("small", { text: sub }) : null]);
+  const row = h(
+    "div",
+    {
+      class: "tw-row lvl-" + level + (active ? " active" : "") + (onClick ? " click" : ""),
+      onclick: onClick || (expandable && onCaret ? onCaret : null),
+    },
+    [
+      selectBox || null,
+      caret,
+      lead || null,
+      labelEl,
+      count != null ? h("span", { class: "tw-count", text: String(count) }) : null,
+    ],
+  );
+  return row;
 }
 
 // ── Shared bar + legend helpers ───────────────────────────────────────────────
@@ -185,11 +344,13 @@ function emit(el, type, detail) {
 
 // ── <gg-nav> ─────────────────────────────────────────────────────────────────
 class GgNav extends HTMLElement {
-  update({ data, view: v, activeIdx: ai, filter: f }) {
+  update({ data, view: v, activeIdx: ai, filter: f, nested, expanded }) {
     this._data = data;
     this._view = v;
     this._activeIdx = ai;
     this._filter = f;
+    this._nested = nested;
+    this._expanded = expanded;
     this._render();
   }
 
@@ -209,7 +370,28 @@ class GgNav extends HTMLElement {
       }),
     );
 
-    this.append(navSection("Sources"));
+    const nested = this._nested;
+    const toggle = h(
+      "button",
+      {
+        class: "nest-toggle" + (nested ? " on" : ""),
+        role: "switch",
+        "aria-checked": String(nested),
+        "aria-label": "Group sources by agent",
+        title: nested
+          ? "Grouped by agent — click for a flat list"
+          : "Flat list — click to group by agent",
+        onclick: () => emit(this, "gg-nested-toggle", null),
+      },
+      [h("span", { class: "nest-knob" })],
+    );
+    this.append(
+      h("div", { class: "nav-section nav-section-row" }, [
+        h("span", { text: "Sources" }),
+        h("span", { class: "nest-cap", text: "Group by agent" }),
+        toggle,
+      ]),
+    );
     this.append(
       navItem({
         dot: "blue",
@@ -220,18 +402,22 @@ class GgNav extends HTMLElement {
         onClick: () => emit(this, "gg-scope-change", "all"),
       }),
     );
-    data.sources.forEach((s, i) => {
-      this.append(
-        navItem({
-          dot: "blue",
-          label: shortFolder(s.path, data.home) + (s.editable ? "" : " 🔒"),
-          sub: `${basename(s.path)} · ${s.label}`,
-          trail: s.total,
-          active: v === "detail" && ai === i,
-          onClick: () => emit(this, "gg-scope-change", i),
-        }),
-      );
-    });
+    if (nested) {
+      this._appendSourceTree(data, ai, v);
+    } else {
+      data.sources.forEach((s, i) => {
+        this.append(
+          navItem({
+            dot: "blue",
+            label: shortFolder(s.path, data.home) + (s.editable ? "" : " 🔒"),
+            sub: `${basename(s.path)} · ${s.label}`,
+            trail: s.total,
+            active: v === "detail" && ai === i,
+            onClick: () => emit(this, "gg-scope-change", i),
+          }),
+        );
+      });
+    }
 
     const items = scopeItems(data, ai);
     this.append(navSection("Filter"));
@@ -270,6 +456,81 @@ class GgNav extends HTMLElement {
           onClick: () => emit(this, "gg-filter-change", { kind: "reason", value: r }),
         }),
       );
+    }
+  }
+  // Agent → Folder → File → Category tree for the Sources sidebar.
+  _appendSourceTree(data, ai, v) {
+    const exp = this._expanded;
+    const toggleExp = (k) => emit(this, "gg-toggle-expand", k);
+    for (const a of sourceTree(data)) {
+      const ak = agentKey(a.agent);
+      const aOpen = exp.has(ak);
+      this.append(
+        treeRow({
+          level: 0,
+          expandable: true,
+          expanded: aOpen,
+          lead: h("span", { class: "tw-agent-dot" + (a.flagged ? " warn" : "") }),
+          label: a.agent,
+          count: a.flagged ? a.flagged + " / " + a.total : a.total,
+          onCaret: () => toggleExp(ak),
+        }),
+      );
+      if (!aOpen) continue;
+      for (const f of a.folders) {
+        const fk = folderKey(a.agent, f.folder);
+        const fOpen = exp.has(fk);
+        this.append(
+          treeRow({
+            level: 1,
+            expandable: true,
+            expanded: fOpen,
+            label: f.folder,
+            onCaret: () => toggleExp(fk),
+          }),
+        );
+        if (!fOpen) continue;
+        for (const file of f.files) {
+          const lk = fileKey(a.agent, f.folder, file.src.path);
+          const lOpen = exp.has(lk);
+          this.append(
+            treeRow({
+              level: 2,
+              expandable: file.cats.length > 0,
+              expanded: lOpen,
+              label: basename(file.src.path) + (file.src.editable ? "" : " 🔒"),
+              sub: file.src.label,
+              count: file.src.total,
+              active: v === "detail" && ai === file.si,
+              onCaret: () => toggleExp(lk),
+              onClick: () => emit(this, "gg-scope-change", file.si),
+            }),
+          );
+          if (!lOpen) continue;
+          for (const c of file.cats) {
+            const dot = c.reason === "SAFE" ? "green" : c.reason === "OVERBROAD" ? "orange" : "red";
+            this.append(
+              treeRow({
+                level: 3,
+                expandable: false,
+                lead: h("span", { class: "tw-cat-dot dot " + dot }),
+                label: REASONS[c.reason],
+                count: c.n,
+                active:
+                  v === "detail" &&
+                  ai === file.si &&
+                  this._filter.kind === "reason" &&
+                  this._filter.value === c.reason,
+                onClick: () =>
+                  emit(this, "gg-navigate", {
+                    scope: file.si,
+                    filter: { kind: "reason", value: c.reason },
+                  }),
+              }),
+            );
+          }
+        }
+      }
     }
   }
 }
@@ -340,7 +601,7 @@ class GgScope extends HTMLElement {
       navSection("Scan scope"),
       h("div", { class: "scope-box" }, [
         this._active,
-        radio("user", "User settings", "your Claude Code defaults"),
+        radio("user", "User settings", "your AI agents' defaults"),
         radio("path", "Specific directory or file", null, this._pathExtra),
         radio("broad", "Broad scan", "home + common project folders"),
         this._applyBtn,
@@ -456,7 +717,7 @@ class GgOverview extends HTMLElement {
           : `${flagged} permission${flagged === 1 ? "" : "s"} worth a closer look`;
     this._q("_leadSub").textContent =
       files === 0
-        ? "No Claude Code settings files were found on this machine."
+        ? "No AI agent settings files were found on this machine."
         : `Checked ${reviewed} grant${reviewed === 1 ? "" : "s"} across ${files} settings file${files === 1 ? "" : "s"}`;
 
     const toss = countTier(items, "TOSS"),
@@ -518,7 +779,7 @@ class GgOverview extends HTMLElement {
       ns.replaceChildren(
         h("p", {
           class: "ov-note",
-          text: "Grants appear here once you've used Claude Code and clicked “always allow”.",
+          text: "Grants appear here once you've used an AI coding agent and clicked “always allow”.",
         }),
       );
     } else if (flagged > 0) {
@@ -729,11 +990,13 @@ class GgListPane extends HTMLElement {
     );
   }
 
-  update({ data, activeIdx: ai, filter: f, selected: sel }) {
+  update({ data, activeIdx: ai, filter: f, selected: sel, nested, expanded }) {
     this._data = data;
     this._activeIdx = ai;
     this._filter = f;
     this._selected = sel;
+    this._nested = nested;
+    this._expanded = expanded;
     this._renderSummary();
     this._renderRows();
     this._updateApply();
@@ -789,27 +1052,138 @@ class GgListPane extends HTMLElement {
     this._q("_hSub").textContent = `${items.length} rule${items.length === 1 ? "" : "s"}`;
 
     const host = this._q("_rows");
+    const prevScroll = host.scrollTop; // preserve position across full rebuilds
     host.replaceChildren();
-    for (const it of items) {
-      const t = TIER[it.tier];
-      const cb = h("input", {
-        type: "checkbox",
-        checked: selected.has(key(it._sidx, it.rule)),
-        disabled: !it._src.editable,
-      });
-      cb.onchange = (e) => {
-        const k = key(it._sidx, it.rule);
-        if (e.target.checked) selected.add(k);
-        else selected.delete(k);
-        this._updateApply();
-      };
-      const why = h("span", { class: "why" }, [
-        it.label,
-        activeIdx === "all" ? h("span", { class: "src-tag", text: basename(it._src.path) }) : null,
-      ]);
-      const body = h("span", { class: "body" }, [h("code", { text: it.display }), why]);
-      const badge = h("span", { class: "badge " + t.badge, text: t.label });
-      host.appendChild(h("label", { class: "row" }, [cb, body, badge]));
+    if (this._nested) this._renderRowsNested(host, items);
+    else for (const it of items) host.appendChild(this._ruleRow(it, false));
+    host.scrollTop = prevScroll;
+  }
+
+  // One rule leaf: checkbox + code + why + tier badge. In nested mode the file
+  // is the group header, so the per-row source tag is dropped and toggling
+  // re-renders so ancestor group checkboxes recompute their state.
+  _ruleRow(it, nested) {
+    const t = TIER[it.tier];
+    const k = key(it._sidx, it.rule);
+    const cb = h("input", {
+      type: "checkbox",
+      checked: this._selected.has(k),
+      disabled: !it._src.editable,
+    });
+    cb.onchange = (e) => {
+      if (e.target.checked) this._selected.add(k);
+      else this._selected.delete(k);
+      if (nested) this._renderRows();
+      this._updateApply();
+    };
+    const why = h("span", { class: "why" }, [
+      it.label,
+      !nested && this._activeIdx === "all"
+        ? h("span", { class: "src-tag", text: basename(it._src.path) })
+        : null,
+    ]);
+    const body = h("span", { class: "body" }, [h("code", { text: it.display }), why]);
+    const badge = h("span", { class: "badge " + t.badge, text: t.label });
+    return h("label", { class: "row" + (nested ? " tw-leaf" : "") }, [cb, body, badge]);
+  }
+
+  // A group-level checkbox that selects/deselects every editable rule beneath
+  // it, showing indeterminate when the selection is partial.
+  _groupBox(editableKeys) {
+    const total = editableKeys.length;
+    const sel = editableKeys.filter((k) => this._selected.has(k)).length;
+    const box = h("input", {
+      type: "checkbox",
+      class: "tw-select",
+      disabled: total === 0,
+      checked: total > 0 && sel === total,
+    });
+    box.indeterminate = sel > 0 && sel < total;
+    box.onclick = (e) => e.stopPropagation(); // don't trigger row expand
+    box.onchange = (e) => {
+      const on = e.target.checked;
+      editableKeys.forEach((k) => (on ? this._selected.add(k) : this._selected.delete(k)));
+      this._renderRows();
+      this._updateApply();
+    };
+    return box;
+  }
+
+  // Agent → Folder → File → Category → rules, mirroring the Sources sidebar.
+  _renderRowsNested(host, items) {
+    const exp = this._expanded;
+    const toggleExp = (k) => emit(this, "gg-toggle-expand", k);
+    const editKeys = (rules) =>
+      rules.filter((it) => it._src.editable).map((it) => key(it._sidx, it.rule));
+    for (const a of itemTree(items, this._data.home)) {
+      const agentRules = a.folders.flatMap((f) =>
+        f.files.flatMap((fl) => fl.cats.flatMap((c) => c.items)),
+      );
+      const ak = agentKey(a.agent);
+      const aOpen = exp.has(ak);
+      host.appendChild(
+        treeRow({
+          level: 0,
+          expandable: true,
+          expanded: aOpen,
+          selectBox: this._groupBox(editKeys(agentRules)),
+          lead: h("span", { class: "tw-agent-dot" }),
+          label: a.agent,
+          count: agentRules.length,
+          onCaret: () => toggleExp(ak),
+        }),
+      );
+      if (!aOpen) continue;
+      for (const f of a.folders) {
+        const folderRules = f.files.flatMap((fl) => fl.cats.flatMap((c) => c.items));
+        const fk = folderKey(a.agent, f.folder);
+        const fOpen = exp.has(fk);
+        host.appendChild(
+          treeRow({
+            level: 1,
+            expandable: true,
+            expanded: fOpen,
+            selectBox: this._groupBox(editKeys(folderRules)),
+            label: f.folder,
+            count: folderRules.length,
+            onCaret: () => toggleExp(fk),
+          }),
+        );
+        if (!fOpen) continue;
+        for (const fl of f.files) {
+          const fileRules = fl.cats.flatMap((c) => c.items);
+          const lk = fileKey(a.agent, f.folder, fl.src.path);
+          const lOpen = exp.has(lk);
+          host.appendChild(
+            treeRow({
+              level: 2,
+              expandable: true,
+              expanded: lOpen,
+              selectBox: this._groupBox(editKeys(fileRules)),
+              label: basename(fl.src.path) + (fl.src.editable ? "" : " 🔒"),
+              sub: fl.src.label,
+              count: fileRules.length,
+              onCaret: () => toggleExp(lk),
+            }),
+          );
+          if (!lOpen) continue;
+          for (const c of fl.cats) {
+            const dot =
+              c.reason === "SAFE" ? "green" : c.reason === "OVERBROAD" ? "orange" : "red";
+            host.appendChild(
+              treeRow({
+                level: 3,
+                expandable: false,
+                selectBox: this._groupBox(editKeys(c.items)),
+                lead: h("span", { class: "tw-cat-dot dot " + dot }),
+                label: REASONS[c.reason],
+                count: c.items.length,
+              }),
+            );
+            for (const it of c.items) host.appendChild(this._ruleRow(it, true));
+          }
+        }
+      }
     }
   }
 
@@ -847,8 +1221,8 @@ function resetSelection(s) {
   });
 }
 
-function renderAll({ data, view, activeIdx, filter, selected, session }) {
-  $("gg-nav").update({ data, view, activeIdx, filter });
+function renderAll({ data, view, activeIdx, filter, selected, session, nested, expanded }) {
+  $("gg-nav").update({ data, view, activeIdx, filter, nested, expanded });
   $("gg-scope").update({ data });
 
   const isOverview = view === "overview";
@@ -863,7 +1237,7 @@ function renderAll({ data, view, activeIdx, filter, selected, session }) {
       activeIdx === "all"
         ? `${data.sources.length} source${data.sources.length === 1 ? "" : "s"}`
         : data.sources[activeIdx].path;
-    $("gg-list-pane").update({ data, activeIdx, filter, selected });
+    $("gg-list-pane").update({ data, activeIdx, filter, selected, nested, expanded });
   }
 }
 
@@ -924,6 +1298,7 @@ async function run() {
   setState((s) => {
     s.data = data;
     resetSelection(s);
+    s.expanded = seedExpanded(data);
     s.session.found = s.session.found ?? allItems(data).filter((i) => i.recommend_remove).length;
     s.view = "overview";
   });
@@ -991,10 +1366,25 @@ document.addEventListener("gg-scope-apply", async (e) => {
   setState((s) => {
     s.data = body;
     resetSelection(s);
+    s.expanded = seedExpanded(body);
     s.view = "overview";
     s.activeIdx = "all";
     s.filter = { kind: "all", value: null };
     s.session = { found: flaggedTotal(body), removed: 0, secretRemoved: false };
+  });
+});
+
+document.addEventListener("gg-nested-toggle", () => {
+  setState((s) => {
+    s.nested = !s.nested;
+    saveNested(s.nested);
+  });
+});
+
+document.addEventListener("gg-toggle-expand", (e) => {
+  setState((s) => {
+    if (s.expanded.has(e.detail)) s.expanded.delete(e.detail);
+    else s.expanded.add(e.detail);
   });
 });
 
@@ -1014,7 +1404,7 @@ document.addEventListener("gg-apply-request", async () => {
   if (!total) return;
   if (
     !confirm(
-      `Remove ${total} rule(s) across ${files.length} file(s)?\n\nThis updates the settings file in place. You can re-approve any permission later in Claude Code.`,
+      `Remove ${total} rule(s) across ${files.length} file(s)?\n\nThis updates the settings file in place. You can re-approve any permission later in the agent.`,
     )
   )
     return;
