@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Detectors now classify colon-syntax prefix wildcards (`Bash(cmd:*)`, the form
+  Claude Code itself writes for "always allow") the same as the equivalent
+  space form (`Bash(cmd *)`), and flag bare tool-wide wildcards such as
+  `Bash(*)` as overbroad instead of safe. ([#11])
+- Dead `VantaInc/grantguard` links now point to `OpenVanta/GrantGuard`: the
+  CONTRIBUTING clone command, this changelog's link references, the issue
+  chooser's security-advisory link, and the web UI's share buttons.
+
+[#11]: https://github.com/OpenVanta/GrantGuard/issues/11
+
 ## [0.1.0] - 2026-07-07
 
 Initial release.
@@ -35,5 +46,5 @@ Initial release.
   `Origin`, resisting DNS-rebinding and CSRF against the write endpoint, and
   caps request body size.
 
-[Unreleased]: https://github.com/VantaInc/grantguard/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/VantaInc/grantguard/releases/tag/v0.1.0
+[Unreleased]: https://github.com/OpenVanta/GrantGuard/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/OpenVanta/GrantGuard/releases/tag/v0.1.0

@@ -170,6 +170,8 @@ KEYCHAIN_DETECTORS = [
     )
 ]
 
+# In Claude Code rules, `cmd:*` and `cmd *` are equivalent prefix wildcards,
+# and the colon form is what "always allow" writes — so patterns accept both.
 DESTRUCTIVE_DETECTORS = [
     PatternDetector(
         category=RiskCategory.DESTRUCTIVE,
@@ -180,8 +182,8 @@ DESTRUCTIVE_DETECTORS = [
         r"\brmdir\s+/s",                                     # Windows recursive rmdir
         r"\bdel\s+/[a-z]",                                   # Windows del /q /s
         r"Remove-Item\b.*-Recurse",                          # PowerShell
-        r"git\s+reset\s+\*",
-        r"git\s+rebase\s+\*",
+        r"git\s+reset[\s:]+\*",
+        r"git\s+rebase[\s:]+\*",
         r"\bkill\s+-9\b",
         r"\bpkill\b",
         r"\bxargs\s+kill",
@@ -206,8 +208,9 @@ OVERBROAD_DETECTORS = [
         pattern=re.compile(pattern_source),
     )
     for pattern_source in (
-        r"^Bash\((?:sudo\s+)?[\w./\\-]+\s+\*\)$",            # `tool *`
-        r"git\s+(?:clone|add|commit|fetch|merge|pull|checkout|ls-remote|rev-list|ls-tree)\s+\*",
+        r"^(?:\w{1,64}\(\*\)|\*)$",                          # `Tool(*)` / bare `*`
+        r"^Bash\((?:sudo\s+)?[\w./\\-]+[\s:]+\*\)$",         # `tool *` / `tool:*`
+        r"git\s+(?:clone|add|commit|fetch|merge|pull|checkout|ls-remote|rev-list|ls-tree)[\s:]+\*",
         r"(?:npm|pip|pip3|npx|gh|cargo|brew|apt|yum|choco)\b.*\*",
         r"chmod\s+\+x",
     )
