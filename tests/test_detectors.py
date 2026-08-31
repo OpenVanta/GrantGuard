@@ -33,6 +33,24 @@ class TestDetectorResult(unittest.TestCase):
         for text, expected in cases.items():
             self.assertIs(C(text), expected, text)
 
+    def test_bare_tool_wildcards_are_overbroad(self):
+        for text in ("Bash(*)", "Skill(*)", "*"):
+            self.assertIs(C(text), RiskCategory.OVERBROAD, text)
+
+    def test_colon_and_space_wildcard_syntax_classify_identically(self):
+        pairs = (
+            ("Bash(nc *)", "Bash(nc:*)"),
+            ("Bash(sudo cp *)", "Bash(sudo cp:*)"),
+            ("Bash(git reset *)", "Bash(git reset:*)"),
+            ("Bash(git rebase *)", "Bash(git rebase:*)"),
+            ("Bash(git add *)", "Bash(git add:*)"),
+            ("Bash(git push *)", "Bash(git push:*)"),
+            ("Bash(npm install *)", "Bash(npm install:*)"),
+        )
+        for space_form, colon_form in pairs:
+            self.assertIsNot(C(space_form), RiskCategory.SAFE, space_form)
+            self.assertIs(C(colon_form), C(space_form), colon_form)
+
     def test_placeholder_not_flagged_as_secret(self):
         self.assertIsNot(C('Bash(curl -H "X-Api-Key: __TRACKED_VAR__" https://x.y)'),
                          RiskCategory.SECRET)

@@ -19,8 +19,8 @@ coverage are all very welcome.
 ## Local setup
 
 ```bash
-git clone https://github.com/VantaInc/grantguard.git
-cd grantguard
+git clone https://github.com/OpenVanta/GrantGuard.git
+cd GrantGuard
 uv run grantguard.py audit     # CLI, dry-run
 uv run grantguard.py           # local web UI
 ```
@@ -37,7 +37,7 @@ the code looking consistent:
 - **[tsgo](https://github.com/microsoft/typescript-go)** (`typescript@rc`) — the
   new Go-based TypeScript compiler. We use it in `--checkJs` mode to catch type
   errors in the JS without a compile step.
-- **[oxfmt](https://github.com/nicolo-ribaudo/oxfmt)** — a fast JS/TS formatter
+- **[oxfmt](https://oxc.rs/docs/guide/usage/formatter)** — a fast JS/TS formatter
   built on oxc.
 
 ```bash
